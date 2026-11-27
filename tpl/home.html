@@ -1,0 +1,25 @@
+<section class="hero">
+  <p class="kicker">DIRECTORY · EST 2026</p>
+  <h1>{{hero_title}}</h1>
+  <p class="lead">{{hero_sub}}</p>
+  <form class="search" action="/search" method="get">
+    <input name="q" placeholder="ابحث عن موقع أو وسم..." autocomplete="off">
+    <button>بحث</button>
+  </form>
+  <div class="stats">{{stats}}</div>
+</section>
+{{banners_hero}}
+<section class="block">
+  <div class="block-head"><h2>التصنيفات</h2><span class="muted">{{cats_count}} تصنيفاً</span></div>
+  <div class="cats">{{cats}}</div>
+</section>
+{{banner_inline}}
+<section class="block">
+  <div class="block-head"><h2>أحدث الإضافات</h2><a class="more" href="/latest">الكل ←</a></div>
+  <div class="cards">{{cards}}</div>
+</section>
+<section class="cta">
+  <h2>لديك موقع مظلم؟</h2>
+  <p>أرسله للمراجعة ونعرضه بعد التحقق. الإدراج المميز متاح مقابل رسوم.</p>
+  <div class="row"><a class="btn" href="/submit">أرسل رابطاً</a><a class="btn ghost" href="/advertise">أسعار الإعلان</a></div>
+</section>

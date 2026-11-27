@@ -1,0 +1,19 @@
+<section class="block narrow">
+  <div class="block-head"><h1 class="h1">الإعدادات</h1><a class="btn ghost sm" href="/admin">رجوع</a></div>
+  {{msg}}
+  <form class="form" method="post" action="/admin/settings">
+    <label for="site_name">اسم الموقع</label>
+    <input id="site_name" name="site_name" value="{{site_name}}" maxlength="60">
+    <label for="tagline">الوصف المختصر</label>
+    <input id="tagline" name="tagline" value="{{tagline}}" maxlength="90">
+    <label for="hero_title">عنوان الواجهة</label>
+    <input id="hero_title" name="hero_title" value="{{hero_title}}" maxlength="120">
+    <label for="hero_sub">نص الواجهة</label>
+    <textarea id="hero_sub" name="hero_sub" maxlength="400">{{hero_sub}}</textarea>
+    <label for="contact">بريد التواصل</label>
+    <input id="contact" name="contact" dir="ltr" value="{{contact}}" maxlength="120">
+    <label for="password">كلمة مرور جديدة</label>
+    <input id="password" name="password" value="{{password}}" maxlength="80">
+    <button class="btn" type="submit">حفظ</button>
+  </form>
+</section>
