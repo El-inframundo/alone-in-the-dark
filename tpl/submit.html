@@ -1,21 +1,21 @@
 <section class="block">
-  <p class="kicker">SUBMIT</p>
-  <h1 class="h1">أضف رابطاً</h1>
-  <p class="muted">نراجع كل طلب يدوياً خلال 48 ساعة. تُقبل روابط onion ومواقع الويب العادية.</p>
-  {{msg}}
-  <form class="form" method="post" action="/submit">
-    <label for="title">اسم الموقع</label>
-    <input id="title" name="title" required maxlength="80">
-    <label for="url">الرابط</label>
-    <input id="url" name="url" dir="ltr" required maxlength="500" placeholder="http://...onion">
-    <label for="category">التصنيف</label>
-    <select id="category" name="category">{{options}}</select>
-    <label for="description">وصف قصير</label>
-    <textarea id="description" name="description" maxlength="240"></textarea>
-    <label for="tags">وسوم (فاصلة بينها)</label>
-    <input id="tags" name="tags" maxlength="120">
-    <label for="email">بريدك (اختياري)</label>
-    <input id="email" name="email" type="email" dir="ltr">
-    <button class="btn" type="submit">إرسال للمراجعة</button>
-  </form>
+ <p class="kicker">SUBMIT</p>
+ <h1 class="h1">Submit a link</h1>
+ <p class="muted">Every submission is reviewed by hand within 48 hours. Onion and clearnet URLs are both accepted.</p>
+ {{msg}}
+ <form class="form" method="post" action="/submit">
+ <label for="title">Site name</label>
+ <input id="title" name="title" required maxlength="80">
+ <label for="url">URL</label>
+ <input id="url" name="url" required maxlength="500" placeholder="http://...onion">
+ <label for="category">Category</label>
+ <select id="category" name="category">{{options}}</select>
+ <label for="description">Short description</label>
+ <textarea id="description" name="description" maxlength="240"></textarea>
+ <label for="tags">Tags (comma separated)</label>
+ <input id="tags" name="tags" maxlength="120">
+ <label for="email">Your email (optional)</label>
+ <input id="email" name="email" type="email">
+ <button class="btn" type="submit">Send for review</button>
+ </form>
 </section>

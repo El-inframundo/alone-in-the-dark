@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="ar" dir="rtl">
+<html lang="en" dir="ltr">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -7,23 +7,23 @@
 <title>{{title}} — {{site}}</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700&family=Tajawal:wght@300;400;500;700&display=swap">
-<link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/style.css?v=6">
 </head>
 <body>
 <header class="top">
-  <div class="wrap top-in">
-    <a class="brand" href="/"><span class="mark">◈</span><span class="brand-t">ALONE<span class="thin"> IN THE </span>DARK</span></a>
-    <nav class="nav">{{nav}}</nav>
-  </div>
+ <div class="wrap top-in">
+ <a class="brand" href="/"><svg class="eye" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M1.6 12S5.2 5.6 12 5.6 22.4 12 22.4 12 18.8 18.4 12 18.4 1.6 12 1.6 12Z"/><circle cx="12" cy="12" r="3.1"/></svg><span class="brand-t">ALONE <span class="thin">IN THE</span> DARK</span></a>
+ <nav class="nav">{{nav}}</nav>
+ </div>
 </header>
 {{ticker}}
 <main class="wrap">{{body}}</main>
 <footer class="foot">
-  <div class="wrap foot-in">
-    <p class="foot-brand">{{site}} — {{tagline}}</p>
-    <p class="foot-links"><a href="/submit">أضف رابطاً</a><a href="/advertise">أعلن معنا</a><a href="/contact">تواصل</a><a href="/admin">الإدارة</a></p>
-    <p class="foot-note">جميع الروابط خارجية وتُفتح في تبويب جديد. لا نستضيف ملفات ولا نتتبّع الزوار.</p>
-  </div>
+ <div class="wrap foot-in">
+ <p class="foot-brand">{{site}} — {{tagline}}</p>
+ <p class="foot-links"><a href="/submit">Submit a link</a><a href="/advertise">Advertise</a><a href="/contact">Contact</a><a href="/admin">Admin</a></p>
+ <p class="foot-note">All links are external and open in a new tab. We host no files and track no visitors.</p>
+ </div>
 </footer>
 </body>
 </html>

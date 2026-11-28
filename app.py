@@ -38,7 +38,7 @@ class App(BaseHTTPRequestHandler):
         self.wfile.write(raw)
 
     def not_found(self):
-        self.send_html(views.layout("غير موجود", "<section class=" + chr(34) + "block" + chr(34) + "><h1 class=" + chr(34) + "h1" + chr(34) + ">404</h1><p class=" + chr(34) + "muted" + chr(34) + ">هذه الصفحة غير موجودة. <a href=" + chr(34) + "/" + chr(34) + ">الرئيسية</a></p></section>"), 404)
+        self.send_html(views.layout("Not found", "<section class=" + chr(34) + "block" + chr(34) + "><h1 class=" + chr(34) + "h1" + chr(34) + ">404</h1><p class=" + chr(34) + "muted" + chr(34) + ">هذه الصفحة Not foundة. <a href=" + chr(34) + "/" + chr(34) + ">Home</a></p></section>"), 404)
 
     def form(self):
         length = int(self.headers.get("Content-Length") or 0)
@@ -132,7 +132,7 @@ class App(BaseHTTPRequestHandler):
                 token = secrets.token_urlsafe(24)
                 SESSIONS.add(token)
                 return self.redirect("/admin")
-            return self.send_html(views.admin_login(views.msg("كلمة المرور غير صحيحة")), 401)
+            return self.send_html(views.admin_login(views.msg("Incorrect password")), 401)
         if path == "/admin/logout":
             SESSIONS.discard(self.sid())
             return self.redirect("/admin")
@@ -153,11 +153,11 @@ class App(BaseHTTPRequestHandler):
         title = (f.get("title") or "").strip()[:80]
         url = (f.get("url") or "").strip()[:500]
         if not title or not url.startswith("http"):
-            return self.send_html(views.submit_form(views.msg("الاسم مطلوب والرابط يبدأ بـ http"), self.options()), 400)
+            return self.send_html(views.submit_form(views.msg("Name is required and the URL must start with http"), self.options()), 400)
         cat = db.one("SELECT id FROM categories WHERE slug = ?", (f.get("category") or "",))
         db.run("INSERT INTO links (slug, title, url, description, category_id, tags, verified, sponsored, clicks, created_at, status) VALUES (?, ?, ?, ?, ?, ?, 0, 0, 0, datetime(\"now\"), ?)",
                 (self.unique_slug(title), title, url, (f.get("description") or "").strip()[:240], cat["id"] if cat else None, (f.get("tags") or "").strip()[:120], "pending"))
-        return self.send_html(views.submit_form(views.msg("تم الاستلام، سيُراجع خلال 48 ساعة.", True), self.options()))
+        return self.send_html(views.submit_form(views.msg("Received. It will be reviewed within 48 hours.", True), self.options()))
 
     def link_action(self, raw_id, action):
         if action == "approve":
@@ -191,7 +191,7 @@ class App(BaseHTTPRequestHandler):
         for key in ("site_name", "tagline", "hero_title", "hero_sub", "contact", "password"):
             if key in f:
                 db.put_setting(key, f[key].strip())
-        return self.send_html(views.admin_settings(views.msg("تم الحفظ", True)))
+        return self.send_html(views.admin_settings(views.msg("Saved", True)))
 
 
 if __name__ == "__main__":
