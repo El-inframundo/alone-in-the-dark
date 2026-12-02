@@ -100,12 +100,18 @@ def card(row, flags=""):
     })
 
 
+def banner_image(url):
+    if not url:
+        return ""
+    return '<img class="banner-img" src="' + esc(url) + '" alt="" loading="lazy">'
+
+
 def banner_slot(slot):
     rows = db.rows("SELECT " + BANNER_COLS + " FROM banners WHERE slot = ? AND active = 1 ORDER BY id", (slot,))
     if not rows:
         return ""
     db.run("UPDATE banners SET impressions = impressions + 1 WHERE slot = ? AND active = 1", (slot,))
-    items = "".join(tpl("banner", {"id": r["id"], "label": esc(r["label"]), "sub": esc(r["sub"])}) for r in rows)
+    items = "".join(tpl("banner", {"id": r["id"], "label": esc(r["label"]), "sub": esc(r["sub"]), "image": banner_image(r["image_url"])}) for r in rows)
     return tpl("banner_slot", {"slot": slot, "items": items})
 
 

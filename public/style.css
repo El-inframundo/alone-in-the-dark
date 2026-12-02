@@ -78,6 +78,7 @@ button{font:inherit;cursor:pointer;border:0}
 .banner strong{font-family:"Cinzel",serif;font-size:14px;letter-spacing:.1em}
 .banner span{font-size:12px;color:#6d7787}
 .banner-tag{position:absolute;left:14px;top:14px;font-size:9.5px;letter-spacing:.14em;color:#5f6875;border:1px solid #2a323d;border-radius:4px;padding:2px 5px}
+.banner-img{width:100%;height:auto;border-radius:8px;margin:4px 0 6px;display:block}
 .detail{max-width:680px}
 .url{font-family:ui-monospace,monospace;font-size:12.5px;color:#7f8b99;word-break:break-all;background:#0a0d11;border:1px solid #1a2029;border-radius:8px;padding:9px 12px}
 .meta{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:14px;margin:26px 0 0;padding-top:18px;border-top:1px solid #1a2029}

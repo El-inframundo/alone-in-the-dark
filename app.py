@@ -1,6 +1,7 @@
 import os
 import re
 import secrets
+import socket
 import sqlite3
 import time
 import urllib.parse
@@ -11,6 +12,7 @@ import views
 
 PORT = int(os.environ.get("PORT") or 8000)
 MAX_BODY = 64 * 1024
+READ_TIMEOUT = 10
 SESSIONS = {}
 SESSION_TTL = 12 * 3600
 SLUG_RE = re.compile("[^a-z0-9]+")
@@ -30,6 +32,21 @@ class App(BaseHTTPRequestHandler):
     body = None
     body_too_large = False
 
+    def handle_one_request(self):
+        # socketserver prints a full traceback when a client resets the socket
+        # between requests; that is normal traffic, not an error
+        try:
+            super().handle_one_request()
+        except (ConnectionResetError, BrokenPipeError):
+            self.close_connection = True
+
+    def write(self, raw):
+        # a client that hangs up mid-response would otherwise dump a traceback
+        try:
+            self.wfile.write(raw)
+        except (BrokenPipeError, ConnectionResetError):
+            self.close_connection = True
+
     def send_html(self, body, code=200):
         raw = body.encode("utf-8")
         self.send_response(code)
@@ -41,7 +58,7 @@ class App(BaseHTTPRequestHandler):
             self.send_header("Connection", "close")
         self.end_headers()
         if self.command != "HEAD":
-            self.wfile.write(raw)
+            self.write(raw)
 
     def redirect(self, where, cookie=None):
         self.send_response(302)
@@ -65,7 +82,7 @@ class App(BaseHTTPRequestHandler):
         self.send_header("X-Content-Type-Options", "nosniff")
         self.end_headers()
         if self.command != "HEAD":
-            self.wfile.write(raw)
+            self.write(raw)
 
     def not_found(self):
         return self.send_html(views.not_found(), 404)
@@ -77,13 +94,41 @@ class App(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", "public, max-age=86400")
         self.end_headers()
         if self.command != "HEAD":
-            self.wfile.write(FAVICON)
+            self.write(FAVICON)
 
     def do_HEAD(self):
         return self.do_GET()
 
+    def not_allowed(self):
+        # drain the body first, otherwise the leftover bytes poison the next
+        # keep-alive request on this connection
+        self.body = self.read_body()
+        raw = views.not_found().encode("utf-8")
+        self.send_response(405)
+        self.send_header("Allow", "GET, HEAD, POST")
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(raw)))
+        self.send_header("X-Content-Type-Options", "nosniff")
+        if self.close_connection:
+            self.send_header("Connection", "close")
+        self.end_headers()
+        self.write(raw)
+
+    do_PUT = not_allowed
+    do_DELETE = not_allowed
+    do_PATCH = not_allowed
+    do_OPTIONS = not_allowed
+
+    def setup(self):
+        super().setup()
+        # without a socket timeout a client that lies about Content-Length, or
+        # opens a connection and walks away, pins a worker thread forever
+        self.connection.settimeout(READ_TIMEOUT)
+
     def read_body(self):
         self.body_too_large = False
+        if "chunked" in (self.headers.get("Transfer-Encoding") or "").lower():
+            return self.read_chunked()
         try:
             length = int(self.headers.get("Content-Length") or 0)
         except ValueError:
@@ -94,8 +139,74 @@ class App(BaseHTTPRequestHandler):
             # body cannot be mistaken for the next request on this keep-alive socket
             self.close_connection = True
             self.body_too_large = True
-            return self.rfile.read(MAX_BODY) if length else b""
-        return self.rfile.read(length) if length else b""
+            return self.read_capped()
+        if not length:
+            return b""
+        # a client that announces more than it sends would otherwise block the
+        # worker forever, so cap the wait and drop the connection when it runs out
+        try:
+            raw = self.rfile.read(length)
+        except socket.timeout:
+            self.close_connection = True
+            return b""
+        if len(raw) < length:
+            self.close_connection = True
+        return raw
+
+    def read_capped(self):
+        # the announced length is untrustworthy, so take what actually arrives
+        # within a short budget instead of waiting for bytes that never come
+        self.connection.settimeout(2)
+        chunks, total = [], 0
+        try:
+            while total < MAX_BODY:
+                piece = self.rfile.read(min(8192, MAX_BODY - total))
+                if not piece:
+                    break
+                chunks.append(piece)
+                total += len(piece)
+        except (socket.timeout, OSError):
+            pass
+        finally:
+            self.connection.settimeout(READ_TIMEOUT)
+        return b"".join(chunks)
+
+    def read_chunked(self):
+        # BaseHTTPRequestHandler has no chunked support: without this the body is
+        # left in the socket and the next keep-alive request is parsed as garbage
+        chunks, total = [], 0
+        while True:
+            try:
+                line = self.rfile.readline(64)
+            except socket.timeout:
+                self.close_connection = True
+                break
+            if not line:
+                self.close_connection = True
+                break
+            try:
+                size = int(line.split(b";")[0].strip() or b"0", 16)
+            except ValueError:
+                self.close_connection = True
+                break
+            if size == 0:
+                while True:
+                    trailer = self.rfile.readline(1024)
+                    if not trailer or trailer in (b"\r\n", b"\n"):
+                        break
+                break
+            if total + size > MAX_BODY:
+                self.close_connection = True
+                self.body_too_large = True
+                break
+            try:
+                chunks.append(self.rfile.read(size))
+            except socket.timeout:
+                self.close_connection = True
+                break
+            self.rfile.read(2)
+            total += size
+        return b"".join(chunks)
 
     def form(self):
         raw = getattr(self, "body", None)
@@ -288,12 +399,15 @@ class App(BaseHTTPRequestHandler):
         f = self.form()
         label = (f.get("label") or "").strip()
         target = (f.get("target_url") or "").strip()
+        image = (f.get("image_url") or "").strip()
         if not label:
             return self.send_html(views.admin_banners(db.rows("SELECT * FROM banners ORDER BY id DESC"), views.msg("Primary text is required")), 400)
         if not target.startswith(("http://", "https://")):
             return self.send_html(views.admin_banners(db.rows("SELECT * FROM banners ORDER BY id DESC"), views.msg("Target URL must start with http:// or https://")), 400)
+        if image and not image.startswith(("http://", "https://")):
+            return self.send_html(views.admin_banners(db.rows("SELECT * FROM banners ORDER BY id DESC"), views.msg("Image URL must start with http:// or https://")), 400)
         db.run("INSERT INTO banners (slot, label, sub, image_url, target_url, active, impressions, clicks) VALUES (?, ?, ?, ?, ?, 1, 0, 0)",
-                ("inline" if f.get("slot") == "inline" else "hero", label[:40], (f.get("sub") or "").strip()[:70], None, target[:500]))
+                ("inline" if f.get("slot") == "inline" else "hero", label[:40], (f.get("sub") or "").strip()[:70], image[:500] or None, target[:500]))
         return self.redirect("/admin/banners")
 
     def save_settings(self):
