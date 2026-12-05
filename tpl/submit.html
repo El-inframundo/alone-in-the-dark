@@ -1,0 +1,21 @@
+<section class="block">
+ <p class="kicker">SUBMIT</p>
+ <h1 class="h1">Submit a link</h1>
+ <p class="muted">Every submission is reviewed by hand within 48 hours. Onion and clearnet URLs are both accepted.</p>
+ {{msg}}
+ <form class="form" method="post" action="/submit">
+ <label for="title">Site name</label>
+ <input id="title" name="title" required maxlength="80" value="{{title}}">
+ <label for="url">URL</label>
+ <input id="url" name="url" required maxlength="500" placeholder="http://...onion" value="{{url}}">
+ <label for="category">Category</label>
+ <select id="category" name="category"><option value="">Uncategorised</option>{{options}}</select>
+ <label for="description">Short description</label>
+ <textarea id="description" name="description" maxlength="240">{{desc}}</textarea>
+ <label for="tags">Tags (comma separated)</label>
+ <input id="tags" name="tags" maxlength="120" value="{{tags}}">
+ <label for="email">Your email (optional)</label>
+ <input id="email" name="email" type="email" value="{{email}}">
+ <button class="btn" type="submit">Send for review</button>
+ </form>
+</section>

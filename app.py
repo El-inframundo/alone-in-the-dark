@@ -1,0 +1,442 @@
+import os
+import re
+import secrets
+import socket
+import sqlite3
+import time
+import urllib.parse
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+import db
+import views
+
+PORT = int(os.environ.get("PORT") or 8000)
+MAX_BODY = 64 * 1024
+PER_PAGE = 50
+READ_TIMEOUT = 10
+SESSIONS = {}
+SESSION_TTL = 12 * 3600
+SLUG_RE = re.compile("[^a-z0-9]+")
+
+FAVICON = (
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" '
+    'stroke="#8df0c8" stroke-width="1.6" stroke-linecap="round">'
+    '<rect width="24" height="24" fill="#07080a"/>'
+    '<path d="M2.6 12S6 6.6 12 6.6 21.4 12 21.4 12 18 17.4 12 17.4 2.6 12 2.6 12Z"/>'
+    '<circle cx="12" cy="12" r="2.8"/></svg>'
+).encode("utf-8")
+
+
+class App(BaseHTTPRequestHandler):
+    server_version = "AloneInTheDark/1.0"
+    protocol_version = "HTTP/1.1"
+    body = None
+    body_too_large = False
+
+    def handle_one_request(self):
+        # socketserver prints a full traceback when a client resets the socket
+        # between requests; that is normal traffic, not an error
+        try:
+            super().handle_one_request()
+        except (ConnectionResetError, BrokenPipeError):
+            self.close_connection = True
+
+    def write(self, raw):
+        # a client that hangs up mid-response would otherwise dump a traceback
+        try:
+            self.wfile.write(raw)
+        except (BrokenPipeError, ConnectionResetError):
+            self.close_connection = True
+
+    def send_html(self, body, code=200):
+        raw = body.encode("utf-8")
+        self.send_response(code)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(raw)))
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Referrer-Policy", "same-origin")
+        if self.close_connection:
+            self.send_header("Connection", "close")
+        self.end_headers()
+        if self.command != "HEAD":
+            self.write(raw)
+
+    def redirect(self, where, cookie=None):
+        self.send_response(302)
+        self.send_header("Location", where)
+        if cookie:
+            self.send_header("Set-Cookie", cookie)
+        if self.close_connection:
+            self.send_header("Connection", "close")
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+    def file(self, name):
+        path = views.ROOT / "public" / name
+        if not path.is_file():
+            return self.not_found()
+        raw = path.read_bytes()
+        self.send_response(200)
+        self.send_header("Content-Type", "text/css; charset=utf-8" if name.endswith(".css") else "application/octet-stream")
+        self.send_header("Content-Length", str(len(raw)))
+        self.send_header("Cache-Control", "public, max-age=3600")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.end_headers()
+        if self.command != "HEAD":
+            self.write(raw)
+
+    def not_found(self):
+        return self.send_html(views.not_found(), 404)
+
+    def favicon(self):
+        self.send_response(200)
+        self.send_header("Content-Type", "image/svg+xml")
+        self.send_header("Content-Length", str(len(FAVICON)))
+        self.send_header("Cache-Control", "public, max-age=86400")
+        self.end_headers()
+        if self.command != "HEAD":
+            self.write(FAVICON)
+
+    def do_HEAD(self):
+        return self.do_GET()
+
+    def not_allowed(self):
+        # drain the body first, otherwise the leftover bytes poison the next
+        # keep-alive request on this connection
+        self.body = self.read_body()
+        raw = views.not_found().encode("utf-8")
+        self.send_response(405)
+        self.send_header("Allow", "GET, HEAD, POST")
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(raw)))
+        self.send_header("X-Content-Type-Options", "nosniff")
+        if self.close_connection:
+            self.send_header("Connection", "close")
+        self.end_headers()
+        self.write(raw)
+
+    do_PUT = not_allowed
+    do_DELETE = not_allowed
+    do_PATCH = not_allowed
+    do_OPTIONS = not_allowed
+
+    def setup(self):
+        super().setup()
+        # without a socket timeout a client that lies about Content-Length, or
+        # opens a connection and walks away, pins a worker thread forever
+        self.connection.settimeout(READ_TIMEOUT)
+
+    def read_body(self):
+        self.body_too_large = False
+        if "chunked" in (self.headers.get("Transfer-Encoding") or "").lower():
+            return self.read_chunked()
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            length = 0
+        length = max(0, length)
+        if length > MAX_BODY:
+            # oversized: read the cap, then drop the connection so the rest of the
+            # body cannot be mistaken for the next request on this keep-alive socket
+            self.close_connection = True
+            self.body_too_large = True
+            return self.read_capped()
+        if not length:
+            return b""
+        # a client that announces more than it sends would otherwise block the
+        # worker forever, so cap the wait and drop the connection when it runs out
+        try:
+            raw = self.rfile.read(length)
+        except socket.timeout:
+            self.close_connection = True
+            return b""
+        if len(raw) < length:
+            self.close_connection = True
+        return raw
+
+    def read_capped(self):
+        # the announced length is untrustworthy, so take what actually arrives
+        # within a short budget instead of waiting for bytes that never come
+        self.connection.settimeout(2)
+        chunks, total = [], 0
+        try:
+            while total < MAX_BODY:
+                piece = self.rfile.read(min(8192, MAX_BODY - total))
+                if not piece:
+                    break
+                chunks.append(piece)
+                total += len(piece)
+        except (socket.timeout, OSError):
+            pass
+        finally:
+            self.connection.settimeout(READ_TIMEOUT)
+        return b"".join(chunks)
+
+    def read_chunked(self):
+        # BaseHTTPRequestHandler has no chunked support: without this the body is
+        # left in the socket and the next keep-alive request is parsed as garbage
+        chunks, total = [], 0
+        while True:
+            try:
+                line = self.rfile.readline(64)
+            except socket.timeout:
+                self.close_connection = True
+                break
+            if not line:
+                self.close_connection = True
+                break
+            try:
+                size = int(line.split(b";")[0].strip() or b"0", 16)
+            except ValueError:
+                self.close_connection = True
+                break
+            if size == 0:
+                while True:
+                    trailer = self.rfile.readline(1024)
+                    if not trailer or trailer in (b"\r\n", b"\n"):
+                        break
+                break
+            if total + size > MAX_BODY:
+                self.close_connection = True
+                self.body_too_large = True
+                break
+            try:
+                chunks.append(self.rfile.read(size))
+            except socket.timeout:
+                self.close_connection = True
+                break
+            self.rfile.read(2)
+            total += size
+        return b"".join(chunks)
+
+    def form(self):
+        raw = getattr(self, "body", None)
+        if raw is None:
+            raw = self.read_body()
+        # keep_blank_values: otherwise an emptied settings box is dropped from the
+        # dict and can never be cleared through the form
+        return {k: v[0] for k, v in urllib.parse.parse_qs(raw.decode("utf-8", "replace"), keep_blank_values=True).items()}
+
+    def sid(self):
+        for part in (self.headers.get("Cookie") or "").split(";"):
+            key, _, value = part.strip().partition("=")
+            if key == "sid":
+                return value
+        return None
+
+    def authed(self):
+        token = self.sid()
+        if not token:
+            return False
+        seen = SESSIONS.get(token)
+        if seen is None:
+            return False
+        if time.time() - seen > SESSION_TTL:
+            SESSIONS.pop(token, None)
+            return False
+        SESSIONS[token] = time.time()
+        return True
+
+    def options(self, selected=""):
+        rows = db.rows("SELECT * FROM categories ORDER BY sort")
+        return "".join(views.tpl("option", {"slug": views.esc(r["slug"]), "name": views.esc(r["name"]), "sel": " selected" if r["slug"] == selected else ""}) for r in rows)
+
+    def unique_slug(self, text):
+        base = SLUG_RE.sub("-", text.lower()).strip("-")[:60] or "link-" + secrets.token_hex(3)
+        slug, n = base, 2
+        while db.one("SELECT id FROM links WHERE slug = ?", (slug,)):
+            slug = base + "-" + str(n)
+            n += 1
+        return slug
+
+    def go(self, raw_id):
+        if not raw_id.isdigit():
+            return self.not_found()
+        row = db.one("SELECT id, url FROM links WHERE id = ?", (raw_id,))
+        if not row:
+            return self.not_found()
+        db.run("UPDATE links SET clicks = clicks + 1 WHERE id = ?", (row["id"],))
+        return self.redirect(row["url"])
+
+    def banner_go(self, raw_id):
+        if not raw_id.isdigit():
+            return self.not_found()
+        row = db.one("SELECT id, target_url FROM banners WHERE id = ?", (raw_id,))
+        if not row:
+            return self.not_found()
+        db.run("UPDATE banners SET clicks = clicks + 1 WHERE id = ?", (row["id"],))
+        return self.redirect(row["target_url"] or "/")
+
+    def dash(self, query=""):
+        pending = db.rows("SELECT l.*, c.name, c.icon FROM links l LEFT JOIN categories c ON c.id = l.category_id WHERE COALESCE(l.status, 'pending') = ? ORDER BY l.id DESC", ("pending",))
+        total = db.one("SELECT COUNT() AS n FROM links WHERE COALESCE(status, 'pending') != ?", ("pending",))["n"]
+        # the list used to stop at 200 with no way to reach the rest
+        pages = max(1, (total + PER_PAGE - 1) // PER_PAGE)
+        try:
+            page = int(urllib.parse.parse_qs(query).get("page", ["1"])[0])
+        except ValueError:
+            page = 1
+        page = min(max(page, 1), pages)
+        links = db.rows("SELECT l.*, c.name, c.icon FROM links l LEFT JOIN categories c ON c.id = l.category_id WHERE COALESCE(l.status, 'pending') != ? ORDER BY l.id DESC LIMIT ? OFFSET ?", ("pending", PER_PAGE, (page - 1) * PER_PAGE))
+        return self.send_html(views.admin_dash(pending, links, page, pages, total))
+
+    def do_GET(self):
+        path, _, query = self.path.partition("?")
+        path = urllib.parse.unquote(path)
+        if len(path) > 1 and path.endswith("/"):
+            path = path.rstrip("/") or "/"
+        p = urllib.parse.parse_qs(query)
+        if path == "/":
+            return self.send_html(views.home())
+        if path == "/style.css":
+            return self.file("style.css")
+        if path in ("/favicon.ico", "/favicon.svg"):
+            return self.favicon()
+        if path == "/latest":
+            return self.send_html(views.latest())
+        if path == "/search":
+            return self.send_html(views.search((p.get("q") or [""])[0].strip()[:80]))
+        if path == "/submit":
+            return self.send_html(views.submit_form(options=self.options()))
+        if path == "/advertise":
+            return self.send_html(views.advertise())
+        if path == "/contact":
+            return self.send_html(views.contact())
+        if path.startswith("/c/"):
+            sort = (p.get("sort") or ["new"])[0]
+            page = views.category(path[3:], "clicks" if sort == "clicks" else "new")
+            return self.send_html(page) if page else self.not_found()
+        if path.startswith("/link/"):
+            row = db.one("SELECT l.*, c.name, c.icon, c.slug AS cat_slug FROM links l LEFT JOIN categories c ON c.id = l.category_id WHERE l.slug = ? AND COALESCE(l.status, 'pending') = ?", (path[6:], "live"))
+            return self.send_html(views.detail(row)) if row else self.not_found()
+        if path.startswith("/go/"):
+            return self.go(path[4:])
+        if path.startswith("/banner/"):
+            return self.banner_go(path[8:])
+        if path == "/admin":
+            return self.dash(query) if self.authed() else self.send_html(views.admin_login())
+        if path == "/admin/login":
+            return self.redirect("/admin") if self.authed() else self.send_html(views.admin_login())
+        if path == "/admin/banners":
+            return self.send_html(views.admin_banners(db.rows("SELECT * FROM banners ORDER BY id DESC"))) if self.authed() else self.redirect("/admin")
+        if path == "/admin/settings":
+            return self.send_html(views.admin_settings()) if self.authed() else self.redirect("/admin")
+        return self.not_found()
+
+    def do_POST(self):
+        path = self.path.partition("?")[0]
+        path = urllib.parse.unquote(path)
+        if len(path) > 1 and path.endswith("/"):
+            path = path.rstrip("/") or "/"
+        # always consume the body, even on routes that ignore it, or the leftover
+        # bytes get parsed as the next request on a keep-alive connection
+        self.body = self.read_body()
+        parts = path.strip("/").split("/")
+        if path == "/submit":
+            return self.submit()
+        if path == "/admin/login":
+            if self.form().get("password") == db.setting("password", "alone"):
+                now = time.time()
+                for stale in [t for t, seen in SESSIONS.items() if now - seen > SESSION_TTL]:
+                    SESSIONS.pop(stale, None)
+                token = secrets.token_urlsafe(24)
+                SESSIONS[token] = now
+                cookie = f"sid={token}; HttpOnly; Path=/; SameSite=Lax; Max-Age={SESSION_TTL}"
+                return self.redirect("/admin", cookie)
+            return self.send_html(views.admin_login(views.msg("Incorrect password")), 401)
+        if path == "/admin/logout":
+            SESSIONS.pop(self.sid(), None)
+            cookie = "sid=; HttpOnly; Path=/; SameSite=Lax; Max-Age=0"
+            return self.redirect("/admin", cookie)
+        if not self.authed():
+            return self.redirect("/admin")
+        if parts[:2] == ["admin", "link"] and len(parts) == 4:
+            return self.link_action(parts[2], parts[3])
+        if parts[:2] == ["admin", "banner"] and len(parts) == 4:
+            return self.banner_action(parts[2], parts[3])
+        if path == "/admin/banner/add":
+            return self.banner_add()
+        if path == "/admin/settings":
+            return self.save_settings()
+        return self.not_found()
+
+    def submit(self):
+        f = self.form()
+        title = (f.get("title") or "").strip()[:80]
+        url = (f.get("url") or "").strip()[:500]
+        cat_slug = f.get("category") or ""
+        if self.body_too_large:
+            return self.send_html(views.submit_form(views.msg("Form is too large. Keep the fields short and try again."), self.options(cat_slug), f), 400)
+        if not title or not url.startswith(("http://", "https://")):
+            return self.send_html(views.submit_form(views.msg("Name is required and the URL must start with http:// or https://"), self.options(cat_slug), f), 400)
+        cat = db.one("SELECT id FROM categories WHERE slug = ?", (cat_slug,))
+        args = (title, url, (f.get("description") or "").strip()[:240], cat["id"] if cat else None, (f.get("tags") or "").strip()[:120], "pending", (f.get("email") or "").strip()[:120])
+        sql = "INSERT INTO links (slug, title, url, description, category_id, tags, verified, sponsored, clicks, created_at, status, email) VALUES (?, ?, ?, ?, ?, ?, 0, 0, 0, datetime(\"now\"), ?, ?)"
+        # two concurrent submits can pick the same free slug between the check and the
+        # insert, so retry on the unique constraint instead of dropping the request
+        for attempt in range(6):
+            try:
+                db.run(sql, (self.unique_slug(title),) + args)
+                break
+            except sqlite3.IntegrityError:
+                if attempt == 5:
+                    raise
+        return self.send_html(views.submit_form(views.msg("Received. It will be reviewed within 48 hours.", True), self.options()))
+
+    def link_action(self, raw_id, action):
+        if not raw_id.isdigit() or not db.one("SELECT id FROM links WHERE id = ?", (raw_id,)):
+            return self.not_found()
+        if action == "approve":
+            db.run("UPDATE links SET status = ? WHERE id = ?", ("live", raw_id))
+        elif action == "reject":
+            db.run("UPDATE links SET status = ? WHERE id = ?", ("rejected", raw_id))
+        elif action == "delete":
+            db.run("DELETE FROM links WHERE id = ?", (raw_id,))
+        elif action == "verify":
+            db.run("UPDATE links SET verified = 1 - verified WHERE id = ?", (raw_id,))
+        elif action == "sponsor":
+            db.run("UPDATE links SET sponsored = 1 - sponsored WHERE id = ?", (raw_id,))
+        return self.redirect("/admin")
+
+    def banner_action(self, raw_id, action):
+        if not raw_id.isdigit() or not db.one("SELECT id FROM banners WHERE id = ?", (raw_id,)):
+            return self.not_found()
+        if action == "toggle":
+            db.run("UPDATE banners SET active = 1 - active WHERE id = ?", (raw_id,))
+        elif action == "delete":
+            db.run("DELETE FROM banners WHERE id = ?", (raw_id,))
+        return self.redirect("/admin/banners")
+
+    def banner_add(self):
+        f = self.form()
+        label = (f.get("label") or "").strip()
+        target = (f.get("target_url") or "").strip()
+        image = (f.get("image_url") or "").strip()
+        if not label:
+            return self.send_html(views.admin_banners(db.rows("SELECT * FROM banners ORDER BY id DESC"), views.msg("Primary text is required")), 400)
+        if not target.startswith(("http://", "https://")):
+            return self.send_html(views.admin_banners(db.rows("SELECT * FROM banners ORDER BY id DESC"), views.msg("Target URL must start with http:// or https://")), 400)
+        if image and not image.startswith(("http://", "https://")):
+            return self.send_html(views.admin_banners(db.rows("SELECT * FROM banners ORDER BY id DESC"), views.msg("Image URL must start with http:// or https://")), 400)
+        db.run("INSERT INTO banners (slot, label, sub, image_url, target_url, active, impressions, clicks) VALUES (?, ?, ?, ?, ?, 1, 0, 0)",
+                ("inline" if f.get("slot") == "inline" else "hero", label[:40], (f.get("sub") or "").strip()[:70], image[:500] or None, target[:500]))
+        return self.redirect("/admin/banners")
+
+    def save_settings(self):
+        f = self.form()
+        for key in ("site_name", "tagline", "hero_title", "hero_sub", "contact", "password"):
+            if key not in f:
+                continue
+            value = f[key].strip()
+            # an empty password box would otherwise save "" and let anyone in
+            if key == "password" and not value:
+                continue
+            db.put_setting(key, value)
+        return self.send_html(views.admin_settings(views.msg("Saved", True)))
+
+
+if __name__ == "__main__":
+    # seed() also runs init(); on an existing database it is a no-op
+    db.seed()
+    print("http://localhost:%d" % PORT)
+    ThreadingHTTPServer(("127.0.0.1", PORT), App).serve_forever()

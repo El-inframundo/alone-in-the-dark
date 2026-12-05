@@ -1,0 +1,10 @@
+<article class="card">
+ <div class="card-top"><span class="cat">{{cat}}</span>{{badges}}</div>
+ <h3><a href="/link/{{slug}}">{{title}}</a></h3>
+ <p class="card-foot"><span class="clicks">{{clicks}} clicks</span><span class="tags">{{status}}</span></p>
+ <div class="row">
+ <form method="post" action="/admin/link/{{id}}/verify"><button class="btn ghost sm">{{verify_label}}</button></form>
+ <form method="post" action="/admin/link/{{id}}/sponsor"><button class="btn ghost sm">{{sponsor_label}}</button></form>
+ <form method="post" action="/admin/link/{{id}}/delete"><button class="btn danger sm">Delete</button></form>
+ </div>
+</article>

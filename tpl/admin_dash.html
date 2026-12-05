@@ -1,0 +1,14 @@
+<section class="block">
+ <div class="block-head"><h1 class="h1">Admin panel</h1><form method="post" action="/admin/logout"><button class="btn ghost sm">Sign out</button></form></div>
+ <div class="stats">{{stats}}</div>
+ <div class="row"><a class="btn ghost sm" href="/admin/banners">Banners</a><a class="btn ghost sm" href="/admin/settings">Settings</a><a class="btn ghost sm" href="/">Site</a></div>
+</section>
+<section class="block">
+ <div class="block-head"><h2>Review queue</h2><span class="muted">{{pending_count}}</span></div>
+ <div class="cards">{{pending}}</div>
+</section>
+<section class="block">
+ <div class="block-head"><h2>All links</h2><span class="muted">{{links_count}}</span></div>
+ <div class="cards">{{links}}</div>
+ {{pager}}
+</section>

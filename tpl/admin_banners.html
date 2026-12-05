@@ -1,0 +1,18 @@
+<section class="block">
+ <div class="block-head"><h1 class="h1">Banners</h1><a class="btn ghost sm" href="/admin">Back</a></div>
+ {{msg}}
+ <form class="form" method="post" action="/admin/banner/add">
+ <label for="slot">Slot</label>
+ <select id="slot" name="slot"><option value="hero">Hero</option><option value="inline">Inline</option></select>
+ <label for="label">Primary text</label>
+ <input id="label" name="label" required maxlength="40">
+ <label for="sub">Second line</label>
+ <input id="sub" name="sub" maxlength="70">
+ <label for="image_url">Image URL (optional, 1200px wide)</label>
+ <input id="image_url" name="image_url" maxlength="500" placeholder="https://...">
+ <label for="target_url">Target URL</label>
+ <input id="target_url" name="target_url" required maxlength="500">
+ <button class="btn" type="submit">Add</button>
+ </form>
+ <div class="cards">{{banners}}</div>
+</section>

@@ -1,0 +1,288 @@
+import html
+import pathlib
+import re
+import urllib.parse
+
+import db
+
+ROOT = pathlib.Path(__file__).resolve().parent
+
+LINK_COLS = "l.id, l.slug, l.title, l.url, l.description, l.tags, l.status, l.verified, l.sponsored, l.clicks, l.created_at, c.name, c.icon"
+BANNER_COLS = "id, slot, label, sub, image_url, target_url, active, impressions, clicks"
+CAT_COLS = "id, slug, name, icon, blurb, sort"
+
+NAV = [("cats", "/#cats", "Categories"), ("latest", "/latest", "Latest"), ("submit", "/submit", "Submit"), ("advertise", "/advertise", "Advertise")]
+
+TIERS = [
+    ("Hero", "64", ["Top of the homepage", "1200px wide image", "Monthly click report"], " hot"),
+    ("Inline", "38", ["Card between sections", "Clear ad badge", "Monthly click report"], ""),
+    ("Featured listing", "19", ["Highlighted card in a category", "Featured badge", "Review priority"], ""),
+]
+
+
+def email_line(value):
+    return '<p class="muted">Contact: ' + esc(value) + "</p>" if value else ""
+
+
+def esc(value):
+    return html.escape("" if value is None else str(value), quote=True)
+
+
+def urlq(value):
+    return html.escape(urllib.parse.quote("" if value is None else str(value), safe=""), quote=True)
+
+
+PLACEHOLDER = re.compile(r"\{\{([a-z_]+)\}\}")
+
+
+def tpl(name, data=None):
+    raw = (ROOT / "tpl" / (name + ".html")).read_text(encoding="utf-8")
+    data = data or {}
+    # single pass: substituted values are never re-scanned for placeholders
+    return PLACEHOLDER.sub(lambda m: str(data.get(m.group(1), m.group(0))), raw)
+
+
+def nav(active):
+    return "".join(tpl("nav_link", {"cls": "nav-link on" if key == active else "nav-link", "href": href, "label": label}) for key, href, label in NAV)
+
+
+def stats_block():
+    s = db.stats()
+    return (tpl("stat", {"value": s["live"], "label": "live links"})
+        + tpl("stat", {"value": s["cats"], "label": "categories"})
+        + tpl("stat", {"value": s["fresh"], "label": "new today"}))
+
+
+def brand_mark(site):
+    words = site.split()
+    if len(words) < 3:
+        return esc(site)
+    return esc(words[0]) + ' <span class="thin">' + esc(" ".join(words[1:-1])) + "</span> " + esc(words[-1])
+
+
+def layout(title, body, active=""):
+    s = db.stats()
+    site = db.setting("site_name", "") or "ALONE IN THE DARK"
+    tagline = db.setting("tagline", "")
+    page_title = esc(title) if title == site else esc(title) + " — " + esc(site)
+    # avoid a dangling em dash in the footer when the tagline is blank
+    foot = esc(site) + (" — " + esc(tagline) if tagline else "")
+    return tpl("layout", {
+        "page_title": page_title,
+        "body": body,
+        "nav": nav(active),
+        "ticker": tpl("ticker", {"live": s["live"], "cats": s["cats"], "fresh": s["fresh"]}),
+        "brand": brand_mark(site),
+        "site": esc(site),
+        "foot": foot,
+    })
+
+
+def msg(text, good=False):
+    return tpl("msg", {"cls": "good" if good else "bad", "text": esc(text)})
+
+
+def card(row, flags=""):
+    badges = ""
+    if row["verified"]:
+        badges += tpl("badge", {"cls": "ok", "text": "Verified"})
+    if row["sponsored"]:
+        badges += tpl("badge", {"cls": "sp", "text": "Featured"})
+    tags = "".join(tpl("tag_link", {"tag": esc(t.strip()), "q": urlq(t.strip())}) for t in (row["tags"] or "").split(",") if t.strip())
+    cat = esc((row["icon"] or "") + " " + (row["name"] or "Uncategorised"))
+    return tpl("card", {
+        "flags": flags,
+        "cat": cat,
+        "badges": badges,
+        "slug": esc(row["slug"]),
+        "title": esc(row["title"]),
+        "desc": esc(row["description"]),
+        "tags": tags,
+        "clicks": row["clicks"],
+        "id": row["id"],
+    })
+
+
+def banner_image(url):
+    if not url:
+        return ""
+    return '<img class="banner-img" src="' + esc(url) + '" alt="" loading="lazy">'
+
+
+def banner_slot(slot):
+    rows = db.rows("SELECT " + BANNER_COLS + " FROM banners WHERE slot = ? AND active = 1 ORDER BY id", (slot,))
+    if not rows:
+        return ""
+    db.run("UPDATE banners SET impressions = impressions + 1 WHERE slot = ? AND active = 1", (slot,))
+    items = "".join(tpl("banner", {"id": r["id"], "label": esc(r["label"]), "sub": esc(r["sub"]), "image": banner_image(r["image_url"])}) for r in rows)
+    return tpl("banner_slot", {"slot": slot, "items": items})
+
+
+def listing(kicker, heading, cards, active, filters="", sub=""):
+    body = tpl("list", {
+        "kicker": esc(kicker),
+        "heading": esc(heading),
+        "sub": sub,
+        "filters": filters,
+        "cards": cards,
+        "empty": "" if cards else tpl("empty"),
+    })
+    return layout(heading, body, active)
+
+
+def home():
+    s = db.stats()
+    cats = db.rows("SELECT " + CAT_COLS + ", (SELECT COUNT() FROM links l WHERE l.category_id = categories.id AND l.status = ?) AS n FROM categories ORDER BY sort", ("live",))
+    tiles = "".join(tpl("cat_tile", {"slug": esc(r["slug"]), "icon": esc(r["icon"]), "name": esc(r["name"]), "count": r["n"]}) for r in cats)
+    latest = db.rows("SELECT " + LINK_COLS + " FROM links l LEFT JOIN categories c ON c.id = l.category_id WHERE l.status = ? ORDER BY l.created_at DESC, l.id DESC LIMIT 8", ("live",))
+    body = tpl("home", {
+        # blank settings would leave an empty hero, so fall back to the copy
+        "hero_title": esc(db.setting("hero_title", "") or "Find onion services worth trusting."),
+        "hero_sub": esc(db.setting("hero_sub", "") or "A hand-checked directory of onion links, built for privacy and speed."),
+        "stats": stats_block(),
+        "cats": tiles,
+        "cats_count": s["cats"],
+        "banners_hero": banner_slot("hero"),
+        "banner_inline": banner_slot("inline"),
+        "cards": "".join(card(r, " sp" if r["sponsored"] else "") for r in latest),
+    })
+    return layout(db.setting("site_name", "") or "ALONE IN THE DARK", body, "cats")
+
+
+def sort_chips(slug, sort):
+    items = [("new", "Newest"), ("clicks", "Most clicked")]
+    return "".join(tpl("filter_link", {"on": " on" if key == sort else "", "href": "/c/" + esc(slug) + "?sort=" + key, "label": label}) for key, label in items)
+
+
+def category(slug, sort="new"):
+    row = db.one("SELECT " + CAT_COLS + " FROM categories WHERE slug = ?", (slug,))
+    if not row:
+        return None
+    order = "l.clicks DESC" if sort == "clicks" else "l.created_at DESC"
+    rows = db.rows("SELECT " + LINK_COLS + " FROM links l LEFT JOIN categories c ON c.id = l.category_id WHERE l.status = ? AND l.category_id = ? ORDER BY " + order, ("live", row["id"]))
+    sub = "<p class=" + chr(34) + "muted" + chr(34) + ">" + esc(row["blurb"] or "") + "</p>"
+    return listing("CATEGORY", row["name"], "".join(card(r, " sp" if r["sponsored"] else "") for r in rows), "cats", sort_chips(slug, sort), sub)
+
+
+def search(q):
+    like = "%" + q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+    rows = db.rows("SELECT " + LINK_COLS + " FROM links l LEFT JOIN categories c ON c.id = l.category_id WHERE l.status = ? AND (l.title LIKE ? ESCAPE '\\' OR l.description LIKE ? ESCAPE '\\' OR l.tags LIKE ? ESCAPE '\\') ORDER BY l.clicks DESC LIMIT 60", ("live", like, like, like))
+    heading = "Search: " + q if q else "Search"
+    return listing("SEARCH", heading, "".join(card(r) for r in rows), "")
+
+
+def latest():
+    rows = db.rows("SELECT " + LINK_COLS + " FROM links l LEFT JOIN categories c ON c.id = l.category_id WHERE l.status = ? ORDER BY l.created_at DESC, l.id DESC LIMIT 60", ("live",))
+    return listing("LATEST", "Latest additions", "".join(card(r) for r in rows), "latest")
+
+
+def detail(row):
+    tags = "".join(tpl("tag_link", {"tag": esc(t.strip()), "q": urlq(t.strip())}) for t in (row["tags"] or "").split(",") if t.strip())
+    cat_slug = row["cat_slug"] or ""
+    cat_name = row["name"] or "Uncategorised"
+    body = tpl("link", {
+        "kicker": "LINK",
+        "title": esc(row["title"]),
+        "url": esc(row["url"]),
+        "desc": esc(row["description"]),
+        "id": row["id"],
+        "cat_slug": esc(cat_slug),
+        "cat_name": esc(cat_name),
+        "cat_link": "" if not cat_slug else tpl("cat_back", {"slug": esc(cat_slug), "name": esc(cat_name)}),
+        "tags": tags,
+        "clicks": row["clicks"],
+        "added": esc((row["created_at"] or "")[:10]),
+        "status": "Verified" if row["verified"] else "Unverified",
+    })
+    return layout(row["title"], body)
+
+
+def submit_form(message="", options="", data=None):
+    # echo what was typed so a validation error does not wipe the whole form
+    data = data or {}
+    body = tpl("submit", {
+        "msg": message,
+        "options": options,
+        "title": esc(data.get("title", "")),
+        "url": esc(data.get("url", "")),
+        "desc": esc(data.get("description", "")),
+        "tags": esc(data.get("tags", "")),
+        "email": esc(data.get("email", "")),
+    })
+    return layout("Submit a link", body, "submit")
+
+
+def advertise():
+    tiers = ""
+    for name, price, points, hot in TIERS:
+        tiers += tpl("tier", {"hot": hot, "name": esc(name), "price": price, "points": "".join(tpl("point", {"text": esc(p)}) for p in points)})
+    body = tpl("advertise", {"site": esc(db.setting("site_name", "") or "ALONE IN THE DARK"), "tiers": tiers})
+    return layout("Advertise", body, "advertise")
+
+
+def contact():
+    # a blank setting would leave an empty paragraph where the address belongs
+    addr = db.setting("contact", "")
+    body = tpl("contact", {"contact": esc(addr) if addr else "Address coming soon."})
+    return layout("Contact", body)
+
+
+def admin_login(message=""):
+    return layout("Admin sign in", tpl("admin_login", {"msg": message}))
+
+
+def admin_dash(pending, links, page=1, pages=1, total=0):
+    s = db.stats()
+    pend = ""
+    for r in pending:
+        pend += tpl("pending", {"id": r["id"], "cat": esc((r["icon"] or "") + " " + (r["name"] or "Uncategorised")), "title": esc(r["title"]), "url": esc(r["url"]), "desc": esc(r["description"]), "email": email_line(r["email"])})
+    rows = ""
+    for r in links:
+        badges = tpl("badge", {"cls": "ok", "text": "Verified"}) if r["verified"] else ""
+        if r["sponsored"]:
+            badges += tpl("badge", {"cls": "sp", "text": "Featured"})
+        rows += tpl("admin_link", {
+            "id": r["id"],
+            "cat": esc((r["icon"] or "") + " " + (r["name"] or "Uncategorised")),
+            "badges": badges,
+            "slug": esc(r["slug"]),
+            "title": esc(r["title"]),
+            "clicks": r["clicks"],
+            "status": esc(r["status"]),
+            "verify_label": "Unverify" if r["verified"] else "Verify",
+            "sponsor_label": "Unfeature" if r["sponsored"] else "Feature",
+        })
+    pager = ""
+    if pages > 1:
+        prev = '<a class="btn ghost sm" href="/admin?page=%d">Newer</a>' % (page - 1) if page > 1 else ""
+        nxt = '<a class="btn ghost sm" href="/admin?page=%d">Older</a>' % (page + 1) if page < pages else ""
+        pager = tpl("pager", {"prev": prev, "next": nxt, "info": "Page %d of %d" % (page, pages)})
+    body = tpl("admin_dash", {"stats": stats_block(), "pending": pend, "pending_count": len(pending), "links": rows, "links_count": total, "pager": pager})
+    return layout("Admin panel", body)
+
+
+def admin_banners(rows, message=""):
+    items = ""
+    for r in rows:
+        items += tpl("admin_banner", {
+            "id": r["id"],
+            "slot": esc(r["slot"]),
+            "state": "Active" if r["active"] else "Paused",
+            "label": esc(r["label"]),
+            "sub": esc(r["sub"]),
+            "impressions": r["impressions"],
+            "clicks": r["clicks"],
+            "toggle_label": "Pause" if r["active"] else "Resume",
+        })
+    body = tpl("admin_banners", {"msg": message, "banners": items})
+    return layout("Banners", body)
+
+
+def admin_settings(message=""):
+    data = {k: esc(db.setting(k, "")) for k in ("site_name", "tagline", "hero_title", "hero_sub", "contact", "password")}
+    data["msg"] = message
+    return layout("Settings", tpl("admin_settings", data))
+
+
+def not_found():
+    return layout("Page not found", tpl("not_found"))

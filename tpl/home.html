@@ -1,0 +1,25 @@
+<section class="hero">
+ <p class="kicker">DIRECTORY · EST 2026</p>
+ <h1>{{hero_title}}</h1>
+ <p class="lead">{{hero_sub}}</p>
+ <form class="search" action="/search" method="get">
+ <input name="q" placeholder="Search a site or a tag..." autocomplete="off">
+ <button>Search</button>
+ </form>
+ <div class="stats">{{stats}}</div>
+</section>
+{{banners_hero}}
+<section class="block" id="cats">
+ <div class="block-head"><h2>Categories</h2><span class="muted">{{cats_count}} total</span></div>
+ <div class="cats">{{cats}}</div>
+</section>
+{{banner_inline}}
+<section class="block">
+ <div class="block-head"><h2>Latest additions</h2><a class="more" href="/latest">View all →</a></div>
+ <div class="cards">{{cards}}</div>
+</section>
+<section class="cta">
+ <h2>Own a dark site?</h2>
+ <p>Submit it for review and we will list it after verification. Featured placement is paid.</p>
+ <div class="row"><a class="btn" href="/submit">Submit a link</a><a class="btn ghost" href="/advertise">Ad pricing</a></div>
+</section>

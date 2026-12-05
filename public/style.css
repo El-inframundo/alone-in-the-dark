@@ -1,0 +1,115 @@
+*{box-sizing:border-box}
+html,body{margin:0;min-height:100%}
+body{background-color:#07080a;background-image:radial-gradient(90% 60% at 50% 0,#0d1216 0,#07080a 60%,#040507 100%);background-repeat:no-repeat;color:#e6eaf0;font-family:"Tajawal",system-ui,sans-serif;font-size:16px;line-height:1.75;-webkit-font-smoothing:antialiased}
+a{color:inherit}
+img{max-width:100%}
+.wrap{width:100%;max-width:1080px;margin:0 auto;padding:0 20px}
+.top{position:sticky;top:0;z-index:20;background:rgba(7,8,10,.88);border-bottom:1px solid #1a2029}
+.top-in{display:flex;align-items:center;justify-content:space-between;gap:18px;min-height:64px;padding:10px 0;flex-wrap:wrap}
+.brand{display:inline-flex;align-items:center;gap:9px;text-decoration:none;font-family:"Cinzel",serif;font-weight:700;font-size:15px;letter-spacing:.18em;color:#e6eaf0}
+.mark{color:#8df0c8;font-size:18px;line-height:1}
+.brand-t{white-space:nowrap}
+.thin{font-weight:400;color:#8b95a3;font-size:11px;letter-spacing:.1em}
+.nav{display:flex;gap:4px;flex-wrap:wrap}
+.nav-link{padding:8px 12px;border-radius:8px;font-size:13.5px;color:#8b95a3;text-decoration:none;border:1px solid transparent}
+.nav-link:hover{color:#e6eaf0;background:#0b0d11}
+.nav-link.on{color:#8df0c8;border-color:rgba(141,240,200,.3)}
+.ticker{border-bottom:1px solid #1a2029;background:#080a0d;font-size:12px;color:#6d7787}
+.ticker .wrap{padding:7px 20px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+main{padding:34px 0 60px}
+.kicker{margin:0 0 10px;font-family:"Cinzel",serif;font-weight:600;font-size:11px;letter-spacing:.3em;color:#8df0c8}
+h1,.h1{font-family:"Cinzel",serif;font-weight:700;font-size:34px;line-height:1.25;margin:0 0 14px}
+.hero{padding:20px 0 30px;border-bottom:1px solid #1a2029}
+.lead{max-width:60ch;color:#8b95a3;margin:0 0 22px;font-size:15.5px}
+input,textarea,select{width:100%;padding:11px 13px;border-radius:9px;border:1px solid #1a2029;background:#0d1116;color:#e6eaf0;font:inherit}
+input:focus,textarea:focus,select:focus,button:focus-visible,a:focus-visible{outline:2px solid #8df0c8;outline-offset:2px}
+.search{display:flex;gap:8px;max-width:620px}
+.search input{flex:1}
+button{font:inherit;cursor:pointer;border:0}
+.btn,.search button{display:inline-block;padding:11px 20px;border-radius:9px;background:#8df0c8;color:#06231a;font-weight:700;font-size:14.5px;text-decoration:none}
+.btn:hover,.search button:hover{filter:brightness(1.1)}
+.btn.ghost{background:#131922;color:#cfd7e2;border:1px solid #1a2029}
+.btn.danger{background:#a8334a;color:#fff}
+.btn.sm{padding:7px 12px;font-size:12.5px}
+.stats{display:flex;gap:26px;margin-top:22px;flex-wrap:wrap}
+.stat{display:flex;flex-direction:column}
+.stat b{font-family:"Cinzel",serif;font-size:24px;line-height:1}
+.stat span{font-size:11.5px;color:#69717f;letter-spacing:.12em}
+.block{padding:34px 0;border-bottom:1px solid #1a2029}
+.block.narrow{max-width:560px}
+.block-head{display:flex;align-items:center;justify-content:space-between;gap:14px;margin-bottom:18px;flex-wrap:wrap}
+.block-head h2{margin:0;font-size:17px}
+.more{font-size:12.5px;color:#8df0c8;text-decoration:none}
+.muted{color:#6d7787;font-size:13px}
+.cats{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
+.cat-tile{display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:9px;padding:12px 14px;border:1px solid #1a2029;border-radius:10px;background:#0a0d11;text-decoration:none}
+.cat-tile:hover{border-color:rgba(141,240,200,.4);background:#0e1319}
+.cat-ico{font-size:15px}
+.cat-n{font-size:13.5px}
+.cat-c{font-size:11.5px;color:#5c6572}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:14px}
+.card{display:flex;flex-direction:column;padding:16px;border:1px solid #1a2029;border-radius:12px;background:#0b0f14}
+.card:hover{border-color:rgba(141,240,200,.35)}
+.card.sp{border-color:rgba(240,198,116,.45)}
+.card-top{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px}
+.cat{font-size:11.5px;color:#78828f}
+.badge{font-size:10.5px;padding:2px 7px;border-radius:20px}
+.badge.ok{color:#8df0c8;border:1px solid rgba(141,240,200,.35)}
+.badge.sp{color:#f0c674;border:1px solid rgba(240,198,116,.4)}
+.badge.wait{color:#f2a3b3;border:1px solid rgba(242,163,179,.35)}
+.card h3{margin:0 0 8px;font-size:16.5px;line-height:1.4}
+.card h3 a{text-decoration:none}
+.card h3 a:hover{color:#8df0c8}
+.card-desc{margin:0 0 14px;color:#8b95a3;font-size:13.5px;flex:1}
+.card-foot{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:11.5px;color:#5f6875}
+.tags{display:flex;gap:6px;flex-wrap:wrap}
+.tag{color:#6d7787;text-decoration:none;border-bottom:1px dotted #2a323d}
+.tag:hover{color:#8df0c8}
+.clicks{white-space:nowrap}
+.card-go{margin-top:12px;font-size:13px;color:#8df0c8;text-decoration:none}
+.cta{margin:40px 0;padding:26px;border:1px solid #1a2029;border-radius:14px;background:#0a0f13}
+.cta h2{margin:0 0 8px;font-size:19px}
+.cta p{color:#8b95a3;margin:0 0 16px;font-size:14.5px}
+.row{display:flex;gap:9px;flex-wrap:wrap;align-items:center}
+.banner-slot{display:grid;gap:10px;margin:22px 0}
+.banner-slot.inline{grid-template-columns:repeat(auto-fit,minmax(260px,1fr))}
+.banner{position:relative;display:grid;gap:2px;padding:14px 16px 14px 52px;border:1px dashed #2a323d;border-radius:11px;background:#0b0f13;text-decoration:none}
+.banner:hover{border-color:rgba(141,240,200,.4)}
+.banner strong{font-family:"Cinzel",serif;font-size:14px;letter-spacing:.1em}
+.banner span{font-size:12px;color:#6d7787}
+.banner-tag{position:absolute;left:14px;top:14px;font-size:9.5px;letter-spacing:.14em;color:#5f6875;border:1px solid #2a323d;border-radius:4px;padding:2px 5px}
+.banner-img{width:100%;height:auto;border-radius:8px;margin:4px 0 6px;display:block}
+.detail{max-width:680px}
+.url{font-family:ui-monospace,monospace;font-size:12.5px;color:#7f8b99;word-break:break-all;background:#0a0d11;border:1px solid #1a2029;border-radius:8px;padding:9px 12px}
+.meta{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:14px;margin:26px 0 0;padding-top:18px;border-top:1px solid #1a2029}
+.meta dt{font-size:11px;color:#5f6875;letter-spacing:.12em}
+.meta dd{margin:3px 0 0;font-size:13.5px}
+.form{display:grid;gap:6px;max-width:520px;margin-top:18px}
+.form label{font-size:12px;color:#7b8492;margin-top:8px}
+.form .btn{justify-self:start;margin-top:16px}
+.msg{padding:10px 13px;border-radius:8px;font-size:13.5px}
+.msg.good{color:#8df0c8;border:1px solid rgba(141,240,200,.3);background:rgba(141,240,200,.06)}
+.msg.bad{color:#f2a3b3;border:1px solid rgba(242,163,179,.3);background:rgba(242,163,179,.06)}
+.empty{color:#6d7787;padding:22px 0}
+.chip{display:inline-block;padding:6px 12px;border-radius:20px;border:1px solid #1a2029;font-size:12.5px;color:#8b95a3;text-decoration:none;margin:0 0 16px 6px}
+.chip.on{color:#8df0c8;border-color:rgba(141,240,200,.4)}
+.tiers{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:14px;margin:22px 0 30px}
+.tier{padding:18px;border:1px solid #1a2029;border-radius:12px;background:#0a0d11}
+.tier.hot{border-color:rgba(141,240,200,.45)}
+.tier h3{margin:0 0 6px;font-family:"Cinzel",serif;font-size:15px;letter-spacing:.1em}
+.price{margin:0 0 12px;font-family:"Cinzel",serif;font-weight:700;font-size:26px;color:#8df0c8}
+.price span{font-family:"Tajawal",sans-serif;font-weight:400;font-size:11.5px;color:#6d7787}
+.plain{margin:0 0 16px;padding-inline-start:18px;color:#8b95a3;font-size:13.5px}
+.plain li{margin-bottom:6px}
+.foot{border-top:1px solid #1a2029;background:#06080a;padding:26px 0;font-size:12.5px;color:#5f6875}
+.foot-in{display:grid;gap:8px}
+.foot-brand{margin:0;color:#7b8492}
+.foot-links{display:flex;gap:16px;flex-wrap:wrap;margin:0}
+.foot-links a{text-decoration:none;color:#8b95a3}
+.foot-links a:hover{color:#8df0c8}
+.foot-note{margin:0;max-width:70ch;color:#4f5763}
+@media(max-width:640px){h1,.h1{font-size:26px}.top-in{flex-direction:column;align-items:flex-start}.stats{gap:18px}}
+.eye{width:22px;height:22px;flex:none;color:#8df0c8;transition:color .2s}
+.brand:hover .eye{color:#ffffff}
+.eye circle{fill:rgba(141,240,200,.25)}
+.pager{display:flex;gap:12px;align-items:center;justify-content:center;margin-top:18px;flex-wrap:wrap}

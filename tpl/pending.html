@@ -1,0 +1,12 @@
+<article class="card">
+ <div class="card-top"><span class="cat">{{cat}}</span><span class="badge wait">Awaiting review</span></div>
+ <h3>{{title}}</h3>
+ <p class="url">{{url}}</p>
+ <p class="card-desc">{{desc}}</p>
+ {{email}}
+ <div class="row">
+ <form method="post" action="/admin/link/{{id}}/approve"><button class="btn sm">Approve</button></form>
+ <form method="post" action="/admin/link/{{id}}/reject"><button class="btn ghost sm">Reject</button></form>
+ <form method="post" action="/admin/link/{{id}}/delete"><button class="btn danger sm">Delete</button></form>
+ </div>
+</article>
