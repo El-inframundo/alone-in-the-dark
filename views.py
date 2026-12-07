@@ -231,6 +231,10 @@ def admin_login(message=""):
     return layout("Admin sign in", tpl("admin_login", {"msg": message}))
 
 
+def admin_setup(message="", token=""):
+    return layout("First-run setup", tpl("admin_setup", {"msg": message, "token": esc(token)}))
+
+
 def admin_dash(pending, links, page=1, pages=1, total=0):
     s = db.stats()
     pend = ""
@@ -279,7 +283,7 @@ def admin_banners(rows, message=""):
 
 
 def admin_settings(message=""):
-    data = {k: esc(db.setting(k, "")) for k in ("site_name", "tagline", "hero_title", "hero_sub", "contact", "password")}
+    data = {k: esc(db.setting(k, "")) for k in ("site_name", "tagline", "hero_title", "hero_sub", "contact")}
     data["msg"] = message
     return layout("Settings", tpl("admin_settings", data))
 

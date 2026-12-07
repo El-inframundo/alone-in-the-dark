@@ -1,4 +1,7 @@
+import hashlib
+import hmac
 import pathlib
+import secrets
 import sqlite3
 
 ROOT = pathlib.Path(__file__).resolve().parent
@@ -83,6 +86,21 @@ def run(sql, args=()):
         conn.close()
 
 
+def hash_password(password):
+    salt = secrets.token_bytes(16)
+    digest = hashlib.scrypt(password.encode("utf-8"), salt=salt, n=16384, r=8, p=1, dklen=32)
+    return "scrypt$16384$8$1$%s$%s" % (salt.hex(), digest.hex())
+
+
+def check_password(password, stored):
+    try:
+        _, n, r, p, salt, want = stored.split("$")
+        digest = hashlib.scrypt(password.encode("utf-8"), salt=bytes.fromhex(salt), n=int(n), r=int(r), p=int(p), dklen=32)
+        return hmac.compare_digest(digest.hex(), want)
+    except (ValueError, TypeError):
+        return False
+
+
 def setting(key, default=None):
     row = one("SELECT value FROM settings WHERE key = ?", (key,))
     return row["value"] if row and row["value"] is not None else default
@@ -123,10 +141,6 @@ LINKS = [
     ("ahmia", "Ahmia", "https://ahmia.fi", "Well-known onion index", "search", "index,search", 1, 0, 1980, 420),
     ("torch", "Torch", "https://torchsearch.com", "Long-running wide-coverage index", "search", "search", 0, 0, 1330, 410),
     ("hidden-wiki", "Hidden Wiki", "https://thehiddenwiki.org", "Community link directory", "search", "directory", 0, 0, 1560, 360),
-    ("dream", "Dream Market Mirror", "https://dreammarket.com", "Old market mirror", "markets", "market,mirror", 0, 1, 1420, 330),
-    ("archetyp", "Archetyp", "https://archetyp.com", "Modern market, clean UI", "markets", "market", 1, 0, 760, 120),
-    ("nexus", "Nexus Market", "https://nexus.com", "Multi-vendor marketplace", "markets", "market", 0, 0, 690, 140),
-    ("dread", "Dread", "https://dread.com", "Market news forum", "forums", "forum,markets", 1, 0, 1120, 200),
     ("torrentfreak", "TorrentFreak", "https://torrentfreak.com", "Copyright and privacy news", "news", "news,privacy", 1, 0, 520, 220),
     ("propublica", "ProPublica", "https://propublica.org", "Investigative journalism", "news", "journalism", 1, 0, 430, 240),
     ("securedrop", "SecureDrop", "https://securedrop.org", "Secure leak drop for journalists", "security", "leaks,journalism", 1, 0, 380, 260),
@@ -173,7 +187,6 @@ SETTINGS = [
     ("tagline", "A curated dark web directory"),
     ("hero_title", "Find onion services worth trusting."),
     ("hero_sub", "A hand-checked directory of onion links, built for privacy and speed. No accounts, no trackers, no bloat."),
-    ("password", "alone"),
     ("ad_from", "from 64 USD / month"),
     ("contact", "ads@alone.onion"),
 ]
@@ -187,6 +200,9 @@ def init():
         cols = {r["name"] for r in conn.execute("PRAGMA table_info(links)")}
         if "email" not in cols:
             conn.execute("ALTER TABLE links ADD COLUMN email TEXT")
+        # legacy plaintext passwords are removed; the admin password is set
+        # through /admin/setup with the token printed in the server console
+        conn.execute("DELETE FROM settings WHERE key = 'password'")
         conn.commit()
     finally:
         conn.close()

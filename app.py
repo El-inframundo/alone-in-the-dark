@@ -1,3 +1,4 @@
+import hmac
 import os
 import re
 import secrets
@@ -77,7 +78,13 @@ class App(BaseHTTPRequestHandler):
             return self.not_found()
         raw = path.read_bytes()
         self.send_response(200)
-        self.send_header("Content-Type", "text/css; charset=utf-8" if name.endswith(".css") else "application/octet-stream")
+        if name.endswith(".css"):
+            ctype = "text/css; charset=utf-8"
+        elif name.endswith(".woff2"):
+            ctype = "font/woff2"
+        else:
+            ctype = "application/octet-stream"
+        self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(raw)))
         self.send_header("Cache-Control", "public, max-age=3600")
         self.send_header("X-Content-Type-Options", "nosniff")
@@ -290,6 +297,8 @@ class App(BaseHTTPRequestHandler):
             return self.send_html(views.home())
         if path == "/style.css":
             return self.file("style.css")
+        if path.startswith("/fonts/") and re.fullmatch(r"[a-z0-9._-]+", path[7:]):
+            return self.file("fonts/" + path[7:])
         if path in ("/favicon.ico", "/favicon.svg"):
             return self.favicon()
         if path == "/latest":
@@ -314,7 +323,15 @@ class App(BaseHTTPRequestHandler):
         if path.startswith("/banner/"):
             return self.banner_go(path[8:])
         if path == "/admin":
-            return self.dash(query) if self.authed() else self.send_html(views.admin_login())
+            if self.authed():
+                return self.dash(query)
+            if not db.setting("password_hash"):
+                return self.send_html(views.admin_setup())
+            return self.send_html(views.admin_login())
+        if path == "/admin/setup":
+            if db.setting("password_hash"):
+                return self.redirect("/admin")
+            return self.send_html(views.admin_setup())
         if path == "/admin/login":
             return self.redirect("/admin") if self.authed() else self.send_html(views.admin_login())
         if path == "/admin/banners":
@@ -335,7 +352,8 @@ class App(BaseHTTPRequestHandler):
         if path == "/submit":
             return self.submit()
         if path == "/admin/login":
-            if self.form().get("password") == db.setting("password", "alone"):
+            stored = db.setting("password_hash")
+            if stored and db.check_password(self.form().get("password") or "", stored):
                 now = time.time()
                 for stale in [t for t, seen in SESSIONS.items() if now - seen > SESSION_TTL]:
                     SESSIONS.pop(stale, None)
@@ -343,7 +361,11 @@ class App(BaseHTTPRequestHandler):
                 SESSIONS[token] = now
                 cookie = f"sid={token}; HttpOnly; Path=/; SameSite=Lax; Max-Age={SESSION_TTL}"
                 return self.redirect("/admin", cookie)
+            if not stored:
+                return self.send_html(views.admin_setup(views.msg("Set the admin password first, using the token printed in the server console.")), 400)
             return self.send_html(views.admin_login(views.msg("Incorrect password")), 401)
+        if path == "/admin/setup":
+            return self.setup_password()
         if path == "/admin/logout":
             SESSIONS.pop(self.sid(), None)
             cookie = "sid=; HttpOnly; Path=/; SameSite=Lax; Max-Age=0"
@@ -422,21 +444,48 @@ class App(BaseHTTPRequestHandler):
                 ("inline" if f.get("slot") == "inline" else "hero", label[:40], (f.get("sub") or "").strip()[:70], image[:500] or None, target[:500]))
         return self.redirect("/admin/banners")
 
+    def setup_password(self):
+        f = self.form()
+        expected = db.setting("setup_token")
+        # the token is only shown on the server console, so a fresh install
+        # cannot be claimed by whoever reaches the page first
+        if not expected or not hmac.compare_digest(f.get("token") or "", expected):
+            return self.send_html(views.admin_setup(views.msg("Invalid or missing setup token. Read it from the server console.")), 403)
+        password = f.get("password") or ""
+        if len(password) < 8:
+            return self.send_html(views.admin_setup(views.msg("Password must be at least 8 characters."), f.get("token", "")), 400)
+        if password != f.get("confirm"):
+            return self.send_html(views.admin_setup(views.msg("Passwords do not match."), f.get("token", "")), 400)
+        db.put_setting("password_hash", db.hash_password(password))
+        db.run("DELETE FROM settings WHERE key = 'setup_token'")
+        token = secrets.token_urlsafe(24)
+        SESSIONS[token] = time.time()
+        cookie = f"sid={token}; HttpOnly; Path=/; SameSite=Lax; Max-Age={SESSION_TTL}"
+        return self.redirect("/admin", cookie)
+
     def save_settings(self):
         f = self.form()
-        for key in ("site_name", "tagline", "hero_title", "hero_sub", "contact", "password"):
+        for key in ("site_name", "tagline", "hero_title", "hero_sub", "contact"):
             if key not in f:
                 continue
             value = f[key].strip()
-            # an empty password box would otherwise save "" and let anyone in
-            if key == "password" and not value:
-                continue
             db.put_setting(key, value)
+        new_password = f.get("new_password") or ""
+        if new_password:
+            if len(new_password) < 8:
+                return self.send_html(views.admin_settings(views.msg("Password must be at least 8 characters.")), 400)
+            db.put_setting("password_hash", db.hash_password(new_password))
         return self.send_html(views.admin_settings(views.msg("Saved", True)))
 
 
 if __name__ == "__main__":
     # seed() also runs init(); on an existing database it is a no-op
     db.seed()
+    if not db.setting("password_hash"):
+        token = secrets.token_urlsafe(16)
+        db.put_setting("setup_token", token)
+        print("FIRST-RUN SETUP: no admin password set yet.", flush=True)
+        print("Open /admin/setup and use this one-time token: %s" % token, flush=True)
+        print("The token is required only until the password is saved.", flush=True)
     print("http://localhost:%d" % PORT)
     ThreadingHTTPServer(("127.0.0.1", PORT), App).serve_forever()
