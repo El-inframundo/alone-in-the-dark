@@ -1,22 +1,25 @@
 import html
 import pathlib
 import re
+import time
 import urllib.parse
 
 import db
+import guard
 
 ROOT = pathlib.Path(__file__).resolve().parent
 
-LINK_COLS = "l.id, l.slug, l.title, l.url, l.description, l.tags, l.status, l.verified, l.sponsored, l.clicks, l.created_at, c.name, c.icon"
+LINK_COLS = "l.id, l.slug, l.title, l.url, l.description, l.tags, l.status, l.verified, l.sponsored, l.clicks, l.created_at, l.network, l.verified_at, c.name, c.icon"
 BANNER_COLS = "id, slot, label, sub, image_url, target_url, active, impressions, clicks"
 CAT_COLS = "id, slug, name, icon, blurb, sort"
 
 NAV = [("cats", "/#cats", "Categories"), ("latest", "/latest", "Latest"), ("submit", "/submit", "Submit"), ("advertise", "/advertise", "Advertise")]
 
+PER_PAGE = 30
 TIERS = [
-    ("Hero", "64", ["Top of the homepage", "1200px wide image", "Monthly click report"], " hot"),
-    ("Inline", "38", ["Card between sections", "Clear ad badge", "Monthly click report"], ""),
-    ("Featured listing", "19", ["Highlighted card in a category", "Featured badge", "Review priority"], ""),
+    ("Hero", "ad_price_hero", ["Top of the homepage", "1200px wide image", "Monthly click report"], " hot"),
+    ("Inline", "ad_price_inline", ["Card between sections", "Clear ad badge", "Monthly click report"], ""),
+    ("Featured listing", "ad_price_featured", ["Highlighted card in a category", "Featured badge", "Review priority"], ""),
 ]
 
 
@@ -88,6 +91,8 @@ def card(row, flags=""):
         badges += tpl("badge", {"cls": "ok", "text": "Verified"})
     if row["sponsored"]:
         badges += tpl("badge", {"cls": "sp", "text": "Featured"})
+    if (row["network"] or "") == "onion":
+        badges += tpl("badge", {"cls": "net", "text": "Onion"})
     tags = "".join(tpl("tag_link", {"tag": esc(t.strip()), "q": urlq(t.strip())}) for t in (row["tags"] or "").split(",") if t.strip())
     cat = esc((row["icon"] or "") + " " + (row["name"] or "Uncategorised"))
     return tpl("card", {
@@ -109,11 +114,12 @@ def banner_image(url):
     return '<img class="banner-img" src="' + esc(url) + '" alt="" loading="lazy">'
 
 
-def banner_slot(slot):
+def banner_slot(slot, viewer=""):
     rows = db.rows("SELECT " + BANNER_COLS + " FROM banners WHERE slot = ? AND active = 1 ORDER BY id", (slot,))
     if not rows:
         return ""
-    db.run("UPDATE banners SET impressions = impressions + 1 WHERE slot = ? AND active = 1", (slot,))
+    if not guard.seen_recently("imp:" + viewer, slot, 60):
+        db.run("UPDATE banners SET impressions = impressions + 1 WHERE slot = ? AND active = 1", (slot,))
     items = "".join(tpl("banner", {"id": r["id"], "label": esc(r["label"]), "sub": esc(r["sub"]), "image": banner_image(r["image_url"])}) for r in rows)
     return tpl("banner_slot", {"slot": slot, "items": items})
 
@@ -130,7 +136,7 @@ def listing(kicker, heading, cards, active, filters="", sub=""):
     return layout(heading, body, active)
 
 
-def home():
+def home(viewer=""):
     s = db.stats()
     cats = db.rows("SELECT " + CAT_COLS + ", (SELECT COUNT() FROM links l WHERE l.category_id = categories.id AND l.status = ?) AS n FROM categories ORDER BY sort", ("live",))
     tiles = "".join(tpl("cat_tile", {"slug": esc(r["slug"]), "icon": esc(r["icon"]), "name": esc(r["name"]), "count": r["n"]}) for r in cats)
@@ -142,33 +148,63 @@ def home():
         "stats": stats_block(),
         "cats": tiles,
         "cats_count": s["cats"],
-        "banners_hero": banner_slot("hero"),
-        "banner_inline": banner_slot("inline"),
+        "banners_hero": banner_slot("hero", viewer),
+        "banner_inline": banner_slot("inline", viewer),
         "cards": "".join(card(r, " sp" if r["sponsored"] else "") for r in latest),
     })
     return layout(db.setting("site_name", "") or "ALONE IN THE DARK", body, "cats")
 
 
-def sort_chips(slug, sort):
-    items = [("new", "Newest"), ("clicks", "Most clicked")]
-    return "".join(tpl("filter_link", {"on": " on" if key == sort else "", "href": "/c/" + esc(slug) + "?sort=" + key, "label": label}) for key, label in items)
+def cat_chips(slug, sort, net):
+    base = "/c/" + esc(slug) + "?"
+    out = ""
+    for key, label in [("new", "Newest"), ("clicks", "Most clicked")]:
+        on = " on" if key == sort else ""
+        out += tpl("filter_link", {"on": on, "href": base + "sort=" + key + ("&amp;net=" + net if net else ""), "label": label})
+    out += tpl("filter_link", {"on": "", "href": base + "sort=" + sort, "label": "All"})
+    for key, label in [("onion", "Onion only"), ("clearnet", "Clearnet only")]:
+        on = " on" if key == net else ""
+        out += tpl("filter_link", {"on": on, "href": base + "sort=" + sort + "&amp;net=" + key, "label": label})
+    return out
 
 
-def category(slug, sort="new"):
+def pager_html(prefix, page, pages):
+    if pages <= 1:
+        return ""
+    prev = '<a class="btn ghost sm" href="' + prefix + str(page - 1) + '">Newer</a>' if page > 1 else ""
+    nxt = '<a class="btn ghost sm" href="' + prefix + str(page + 1) + '">Older</a>' if page < pages else ""
+    return tpl("pager", {"prev": prev, "next": nxt, "info": "Page %d of %d" % (page, pages)})
+
+
+def category(slug, sort="new", page=1, net=""):
     row = db.one("SELECT " + CAT_COLS + " FROM categories WHERE slug = ?", (slug,))
     if not row:
         return None
+    net_sql = ""
+    args = ["live", row["id"]]
+    if net in ("onion", "clearnet"):
+        net_sql = " AND l.network = ?"
+        args.append(net)
+    total = db.one("SELECT COUNT() AS n FROM links l WHERE l.status = ? AND l.category_id = ?" + net_sql, args)["n"]
+    pages = max(1, (total + PER_PAGE - 1) // PER_PAGE)
+    page = min(max(page, 1), pages)
     order = "l.clicks DESC" if sort == "clicks" else "l.created_at DESC"
-    rows = db.rows("SELECT " + LINK_COLS + " FROM links l LEFT JOIN categories c ON c.id = l.category_id WHERE l.status = ? AND l.category_id = ? ORDER BY " + order, ("live", row["id"]))
+    rows = db.rows("SELECT " + LINK_COLS + " FROM links l LEFT JOIN categories c ON c.id = l.category_id WHERE l.status = ? AND l.category_id = ?" + net_sql + " ORDER BY " + order + " LIMIT ? OFFSET ?", args + [PER_PAGE, (page - 1) * PER_PAGE])
     sub = "<p class=" + chr(34) + "muted" + chr(34) + ">" + esc(row["blurb"] or "") + "</p>"
-    return listing("CATEGORY", row["name"], "".join(card(r, " sp" if r["sponsored"] else "") for r in rows), "cats", sort_chips(slug, sort), sub)
+    cards = "".join(card(r, " sp" if r["sponsored"] else "") for r in rows) + pager_html("/c/" + esc(slug) + "?sort=" + sort + ("&amp;net=" + net if net else "") + "&amp;page=", page, pages)
+    return listing("CATEGORY", row["name"], cards, "cats", cat_chips(slug, sort, net), sub)
 
 
-def search(q):
+def search(q, page=1):
     like = "%" + q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
-    rows = db.rows("SELECT " + LINK_COLS + " FROM links l LEFT JOIN categories c ON c.id = l.category_id WHERE l.status = ? AND (l.title LIKE ? ESCAPE '\\' OR l.description LIKE ? ESCAPE '\\' OR l.tags LIKE ? ESCAPE '\\') ORDER BY l.clicks DESC LIMIT 60", ("live", like, like, like))
+    where = " WHERE l.status = ? AND (l.title LIKE ? ESCAPE '\\' OR l.description LIKE ? ESCAPE '\\' OR l.tags LIKE ? ESCAPE '\\')"
+    total = db.one("SELECT COUNT() AS n FROM links l" + where, ("live", like, like, like))["n"]
+    pages = max(1, (total + PER_PAGE - 1) // PER_PAGE)
+    page = min(max(page, 1), pages)
+    rows = db.rows("SELECT " + LINK_COLS + " FROM links l LEFT JOIN categories c ON c.id = l.category_id" + where + " ORDER BY l.clicks DESC LIMIT ? OFFSET ?", ("live", like, like, like, PER_PAGE, (page - 1) * PER_PAGE))
     heading = "Search: " + q if q else "Search"
-    return listing("SEARCH", heading, "".join(card(r) for r in rows), "")
+    cards = "".join(card(r) for r in rows) + pager_html("/search?q=" + urlq(q) + "&amp;page=", page, pages)
+    return listing("SEARCH", heading, cards, "")
 
 
 def latest():
@@ -192,7 +228,8 @@ def detail(row):
         "tags": tags,
         "clicks": row["clicks"],
         "added": esc((row["created_at"] or "")[:10]),
-        "status": "Verified" if row["verified"] else "Unverified",
+        "net": "Onion service" if (row["network"] or "") == "onion" else "Clearnet",
+        "status": ("Verified on " + (row["verified_at"] or "")[:10]) if row["verified"] and row["verified_at"] else ("Verified" if row["verified"] else "Not verified"),
     })
     return layout(row["title"], body)
 
@@ -201,6 +238,7 @@ def submit_form(message="", options="", data=None):
     # echo what was typed so a validation error does not wipe the whole form
     data = data or {}
     body = tpl("submit", {
+        "ts": str(int(time.time())),
         "msg": message,
         "options": options,
         "title": esc(data.get("title", "")),
@@ -214,10 +252,85 @@ def submit_form(message="", options="", data=None):
 
 def advertise():
     tiers = ""
-    for name, price, points, hot in TIERS:
-        tiers += tpl("tier", {"hot": hot, "name": esc(name), "price": price, "points": "".join(tpl("point", {"text": esc(p)}) for p in points)})
+    for name, key, points, hot in TIERS:
+        tiers += tpl("tier", {"hot": hot, "name": esc(name), "price": esc(db.setting(key, "contact us")), "points": "".join(tpl("point", {"text": esc(p)}) for p in points)})
     body = tpl("advertise", {"site": esc(db.setting("site_name", "") or "ALONE IN THE DARK"), "tiers": tiers})
     return layout("Advertise", body, "advertise")
+
+
+def book_form(message="", tier="", data=None):
+    data = data or {}
+    body = tpl("book", {
+        "msg": message,
+        "tier": esc(tier),
+        "tier_sel_hero": " selected" if tier == "hero" else "",
+        "tier_sel_inline": " selected" if tier == "inline" else "",
+        "tier_sel_featured": " selected" if tier == "featured" else "",
+        "ts": str(int(time.time())),
+        "label": esc(data.get("label", "")),
+        "url": esc(data.get("url", "")),
+        "contact": esc(data.get("contact", "")),
+        "message": esc(data.get("message", "")),
+    })
+    return layout("Book an ad slot", body, "advertise")
+
+
+CHECK_LABEL = {"up": "UP", "down": "DOWN", "skip": "SKIP"}
+
+
+def admin_checks(rows, message="", csrf=""):
+    # worst first: failing links, then never-checked, then healthy ones;
+    # the checker only reports -- badge decisions stay with the admin
+    def order(r):
+        st = r["check_status"] or ""
+        return {"down": 0, "": 1, "skip": 2, "up": 3}.get(st, 2)
+    items = ""
+    for r in sorted(rows, key=order):
+        st = r["check_status"] or "never"
+        cls = {"up": "ok", "down": "bad", "skip": "wait"}.get(r["check_status"], "wait")
+        detail = ""
+        if r["check_status"]:
+            bits = []
+            if r["check_code"]:
+                bits.append("HTTP %d" % r["check_code"])
+            if r["check_ms"] is not None:
+                bits.append("%d ms" % r["check_ms"])
+            if r["fail_count"]:
+                bits.append("%d failed checks" % r["fail_count"])
+            bits.append((r["check_at"] or "")[:16])
+            detail = " &middot; ".join(bits)
+        else:
+            detail = "not checked yet"
+        items += tpl("admin_check", {
+            "id": r["id"],
+            "csrf": esc(csrf),
+            "title": esc(r["title"]),
+            "url": esc(r["url"]),
+            "net": esc((r["network"] or "clearnet").title()),
+            "cls": cls,
+            "state": esc(CHECK_LABEL.get(r["check_status"], "NEVER")),
+            "detail": detail,
+        })
+    body = tpl("admin_checks", {"csrf": esc(csrf), "msg": message, "items": items})
+    return layout("Availability checks", body)
+
+
+def admin_ads(rows, message="", csrf=""):
+    items = ""
+    for r in rows:
+        items += tpl("admin_ad", {
+            "id": r["id"],
+            "csrf": esc(csrf),
+            "tier": esc((r["tier"] or "?").title()),
+            "state": esc((r["status"] or "pending").title()),
+            "label": esc(r["label"]),
+            "contact": esc(r["contact"]),
+            "url": esc(r["url"]),
+            "message": esc(r["message"]),
+            "created": esc((r["created_at"] or "")[:10]),
+        })
+    body = tpl("admin_ads", {"csrf": esc(csrf), "msg": message, "requests": items})
+    return layout("Ad requests", body)
 
 
 def contact():
@@ -231,11 +344,15 @@ def admin_login(message=""):
     return layout("Admin sign in", tpl("admin_login", {"msg": message}))
 
 
-def admin_dash(pending, links, page=1, pages=1, total=0):
+def admin_setup(message="", token=""):
+    return layout("First-run setup", tpl("admin_setup", {"msg": message, "token": esc(token)}))
+
+
+def admin_dash(pending, links, page=1, pages=1, total=0, csrf=""):
     s = db.stats()
     pend = ""
     for r in pending:
-        pend += tpl("pending", {"id": r["id"], "cat": esc((r["icon"] or "") + " " + (r["name"] or "Uncategorised")), "title": esc(r["title"]), "url": esc(r["url"]), "desc": esc(r["description"]), "email": email_line(r["email"])})
+        pend += tpl("pending", {"id": r["id"], "csrf": esc(csrf), "cat": esc((r["icon"] or "") + " " + (r["name"] or "Uncategorised")), "title": esc(r["title"]), "url": esc(r["url"]), "desc": esc(r["description"]), "email": email_line(r["email"])})
     rows = ""
     for r in links:
         badges = tpl("badge", {"cls": "ok", "text": "Verified"}) if r["verified"] else ""
@@ -243,6 +360,7 @@ def admin_dash(pending, links, page=1, pages=1, total=0):
             badges += tpl("badge", {"cls": "sp", "text": "Featured"})
         rows += tpl("admin_link", {
             "id": r["id"],
+            "csrf": esc(csrf),
             "cat": esc((r["icon"] or "") + " " + (r["name"] or "Uncategorised")),
             "badges": badges,
             "slug": esc(r["slug"]),
@@ -257,31 +375,61 @@ def admin_dash(pending, links, page=1, pages=1, total=0):
         prev = '<a class="btn ghost sm" href="/admin?page=%d">Newer</a>' % (page - 1) if page > 1 else ""
         nxt = '<a class="btn ghost sm" href="/admin?page=%d">Older</a>' % (page + 1) if page < pages else ""
         pager = tpl("pager", {"prev": prev, "next": nxt, "info": "Page %d of %d" % (page, pages)})
-    body = tpl("admin_dash", {"stats": stats_block(), "pending": pend, "pending_count": len(pending), "links": rows, "links_count": total, "pager": pager})
+    body = tpl("admin_dash", {"csrf": esc(csrf), "stats": stats_block(), "pending": pend, "pending_count": len(pending), "links": rows, "links_count": total, "pager": pager})
     return layout("Admin panel", body)
 
 
-def admin_banners(rows, message=""):
+def admin_banners(rows, message="", csrf=""):
     items = ""
     for r in rows:
         items += tpl("admin_banner", {
             "id": r["id"],
+            "csrf": esc(csrf),
             "slot": esc(r["slot"]),
             "state": "Active" if r["active"] else "Paused",
             "label": esc(r["label"]),
             "sub": esc(r["sub"]),
             "impressions": r["impressions"],
             "clicks": r["clicks"],
+            "ctr": ("%.1f%%" % (100.0 * r["clicks"] / r["impressions"])) if r["impressions"] else "-",
             "toggle_label": "Pause" if r["active"] else "Resume",
         })
-    body = tpl("admin_banners", {"msg": message, "banners": items})
+    body = tpl("admin_banners", {"csrf": esc(csrf), "msg": message, "banners": items})
     return layout("Banners", body)
 
 
-def admin_settings(message=""):
-    data = {k: esc(db.setting(k, "")) for k in ("site_name", "tagline", "hero_title", "hero_sub", "contact", "password")}
+def admin_settings(message="", csrf=""):
+    data = {k: esc(db.setting(k, "")) for k in ("site_name", "tagline", "hero_title", "hero_sub", "contact", "ad_price_hero", "ad_price_inline", "ad_price_featured")}
     data["msg"] = message
+    data["csrf"] = esc(csrf)
     return layout("Settings", tpl("admin_settings", data))
+
+
+def page_msg(title, text):
+    return layout(title, tpl("page_msg", {"title": esc(title), "text": esc(text)}))
+
+
+def legal():
+    body = tpl("legal", {})
+    return layout("Privacy and disclaimer", body)
+
+
+def norm_url(url):
+    parts = urllib.parse.urlsplit(url.strip().lower())
+    return parts.netloc + parts.path.rstrip("/")
+
+
+def find_same_url(url):
+    want = norm_url(url)
+    for row in db.rows("SELECT slug, status, url FROM links"):
+        if norm_url(row["url"]) == want:
+            return row
+    return None
+
+
+def donate():
+    body = tpl("donate", {})
+    return layout("Support the project", body)
 
 
 def not_found():

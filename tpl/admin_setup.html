@@ -1,0 +1,15 @@
+<section class="block narrow">
+ <p class="kicker">ADMIN</p>
+ <h1 class="h1">First-run setup</h1>
+ <p class="muted">Create the admin password for this installation. The one-time setup token is printed in the server console at startup.</p>
+ {{msg}}
+ <form class="form" method="post" action="/admin/setup">
+ <label for="token">Setup token</label>
+ <input id="token" name="token" type="password" required>
+ <label for="password">New password (min 8 characters)</label>
+ <input id="password" name="password" type="password" required>
+ <label for="confirm">Repeat password</label>
+ <input id="confirm" name="confirm" type="password" required>
+ <button class="btn" type="submit">Create password</button>
+ </form>
+</section>

@@ -1,0 +1,25 @@
+<section class="block narrow">
+ <p class="kicker">ADVERTISE</p>
+ <h1 class="h1">Book an ad slot</h1>
+ <p class="lead">Tell us the slot you want and how to reach you. We reply within 48 hours with placement details, artwork specs and payment options. Booking is not automatic &mdash; every request is reviewed first.</p>
+ {{msg}}
+ <form class="form" method="post" action="/advertise/book">
+ <label for="tier">Slot</label>
+ <select id="tier" name="tier">
+ <option value="">Choose a slot</option>
+ <option value="hero"{{tier_sel_hero}}>Hero banner</option>
+ <option value="inline"{{tier_sel_inline}}>Inline banner</option>
+ <option value="featured"{{tier_sel_featured}}>Featured listing</option>
+ </select>
+ <label for="label">Name or brand shown on the ad</label>
+ <input id="label" name="label" required maxlength="60" value="{{label}}">
+ <label for="url">Target URL</label>
+ <input id="url" name="url" required maxlength="500" placeholder="http://...onion" value="{{url}}">
+ <label for="contact">Contact (email, Matrix, XMPP...)</label>
+ <input id="contact" name="contact" required maxlength="120" value="{{contact}}">
+ <label for="message">Notes (duration, artwork, questions)</label>
+ <textarea id="message" name="message" maxlength="500">{{message}}</textarea>
+ <div class="hp" aria-hidden="true"><label for="website">Leave this empty<input id="website" name="website" tabindex="-1" autocomplete="off"></label><input name="ts" type="hidden" value="{{ts}}"></div>
+ <button class="btn" type="submit">Send booking request</button>
+ </form>
+</section>

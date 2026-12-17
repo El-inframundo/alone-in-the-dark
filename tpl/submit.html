@@ -1,7 +1,7 @@
 <section class="block">
  <p class="kicker">SUBMIT</p>
  <h1 class="h1">Submit a link</h1>
- <p class="muted">Every submission is reviewed by hand within 48 hours. Onion and clearnet URLs are both accepted.</p>
+ <p class="muted">Every submission is reviewed by hand within 48 hours. Onion and clearnet URLs are both accepted; the network type is detected from the URL automatically.</p>
  {{msg}}
  <form class="form" method="post" action="/submit">
  <label for="title">Site name</label>
@@ -16,6 +16,7 @@
  <input id="tags" name="tags" maxlength="120" value="{{tags}}">
  <label for="email">Your email (optional)</label>
  <input id="email" name="email" type="email" value="{{email}}">
+ <div class="hp" aria-hidden="true"><label for="website">Leave this empty<input id="website" name="website" tabindex="-1" autocomplete="off"></label><input name="ts" type="hidden" value="{{ts}}"></div>
  <button class="btn" type="submit">Send for review</button>
  </form>
 </section>

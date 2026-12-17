@@ -1,0 +1,23 @@
+# Example Tor configuration for the ALONE IN THE DARK onion service.
+# Copy the relevant lines into /etc/tor/torrc, then: sudo systemctl reload tor
+#
+# tor installs on Debian/Ubuntu with:  sudo apt install tor
+# It is free, and running a v3 hidden service needs no ports, no domain,
+# no certificate and no money.
+
+# replace the path with the directory mkp224o produced (see make_vanity.sh)
+HiddenServiceDir /home/spook/alone-in-the-dark/keys/aloneXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX/
+HiddenServicePort 80 127.0.0.1:8000
+
+# ---- notes ----
+# - the app must be running on 127.0.0.1:8000 (PORT=8000 python3 app.py)
+# - Tor forwards plain HTTP; the site sets all security headers itself
+#   (CSP, X-Frame-Options, nosniff), so no reverse proxy is needed here
+# - if you ALSO publish a clearnet mirror, start the clearnet process with
+#   ONION_URL so browsers offer the onion version:
+#     ONION_URL=http://<address>.onion PORT=8000 python3 app.py
+#   the onion process itself needs no extra configuration
+# - if the machine serves BOTH, the simplest layout is ONE app process on
+#   127.0.0.1:8000 with Tor forwarding to it and a local reverse proxy
+#   (e.g. Caddy with a free Let's Encrypt certificate) forwarding the
+#   clearnet domain to the same process -- one SQLite database, no sync

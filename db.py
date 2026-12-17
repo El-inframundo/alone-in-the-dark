@@ -1,4 +1,7 @@
+import hashlib
+import hmac
 import pathlib
+import secrets
 import sqlite3
 
 ROOT = pathlib.Path(__file__).resolve().parent
@@ -26,7 +29,12 @@ CREATE TABLE IF NOT EXISTS links (
  sponsored INTEGER DEFAULT 0,
  clicks INTEGER DEFAULT 0,
  created_at TEXT DEFAULT NULL,
- email TEXT
+ email TEXT,
+ check_status TEXT,
+ check_code INTEGER,
+ check_ms INTEGER,
+ check_at TEXT,
+ fail_count INTEGER DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS banners (
  id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -42,6 +50,16 @@ CREATE TABLE IF NOT EXISTS banners (
 CREATE TABLE IF NOT EXISTS settings (
  key TEXT PRIMARY KEY,
  value TEXT
+);
+CREATE TABLE IF NOT EXISTS ad_requests (
+ id INTEGER PRIMARY KEY AUTOINCREMENT,
+ tier TEXT,
+ label TEXT,
+ contact TEXT,
+ url TEXT,
+ message TEXT,
+ status TEXT DEFAULT 'pending',
+ created_at TEXT DEFAULT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_links_cat ON links(category_id, status);
 CREATE INDEX IF NOT EXISTS idx_links_status ON links(status, created_at);
@@ -81,6 +99,21 @@ def run(sql, args=()):
         return cur.lastrowid
     finally:
         conn.close()
+
+
+def hash_password(password):
+    salt = secrets.token_bytes(16)
+    digest = hashlib.scrypt(password.encode("utf-8"), salt=salt, n=16384, r=8, p=1, dklen=32)
+    return "scrypt$16384$8$1$%s$%s" % (salt.hex(), digest.hex())
+
+
+def check_password(password, stored):
+    try:
+        _, n, r, p, salt, want = stored.split("$")
+        digest = hashlib.scrypt(password.encode("utf-8"), salt=bytes.fromhex(salt), n=int(n), r=int(r), p=int(p), dklen=32)
+        return hmac.compare_digest(digest.hex(), want)
+    except (ValueError, TypeError):
+        return False
 
 
 def setting(key, default=None):
@@ -123,10 +156,6 @@ LINKS = [
     ("ahmia", "Ahmia", "https://ahmia.fi", "Well-known onion index", "search", "index,search", 1, 0, 1980, 420),
     ("torch", "Torch", "https://torchsearch.com", "Long-running wide-coverage index", "search", "search", 0, 0, 1330, 410),
     ("hidden-wiki", "Hidden Wiki", "https://thehiddenwiki.org", "Community link directory", "search", "directory", 0, 0, 1560, 360),
-    ("dream", "Dream Market Mirror", "https://dreammarket.com", "Old market mirror", "markets", "market,mirror", 0, 1, 1420, 330),
-    ("archetyp", "Archetyp", "https://archetyp.com", "Modern market, clean UI", "markets", "market", 1, 0, 760, 120),
-    ("nexus", "Nexus Market", "https://nexus.com", "Multi-vendor marketplace", "markets", "market", 0, 0, 690, 140),
-    ("dread", "Dread", "https://dread.com", "Market news forum", "forums", "forum,markets", 1, 0, 1120, 200),
     ("torrentfreak", "TorrentFreak", "https://torrentfreak.com", "Copyright and privacy news", "news", "news,privacy", 1, 0, 520, 220),
     ("propublica", "ProPublica", "https://propublica.org", "Investigative journalism", "news", "journalism", 1, 0, 430, 240),
     ("securedrop", "SecureDrop", "https://securedrop.org", "Secure leak drop for journalists", "security", "leaks,journalism", 1, 0, 380, 260),
@@ -173,8 +202,9 @@ SETTINGS = [
     ("tagline", "A curated dark web directory"),
     ("hero_title", "Find onion services worth trusting."),
     ("hero_sub", "A hand-checked directory of onion links, built for privacy and speed. No accounts, no trackers, no bloat."),
-    ("password", "alone"),
-    ("ad_from", "from 64 USD / month"),
+    ("ad_price_hero", "64"),
+    ("ad_price_inline", "38"),
+    ("ad_price_featured", "19"),
     ("contact", "ads@alone.onion"),
 ]
 
@@ -187,9 +217,32 @@ def init():
         cols = {r["name"] for r in conn.execute("PRAGMA table_info(links)")}
         if "email" not in cols:
             conn.execute("ALTER TABLE links ADD COLUMN email TEXT")
+        if "network" not in cols:
+            conn.execute("ALTER TABLE links ADD COLUMN network TEXT DEFAULT ''")
+        if "verified_at" not in cols:
+            conn.execute("ALTER TABLE links ADD COLUMN verified_at TEXT")
+        for col, decl in (("check_status", "TEXT"), ("check_code", "INTEGER"),
+                          ("check_ms", "INTEGER"), ("check_at", "TEXT"),
+                          ("fail_count", "INTEGER DEFAULT 0")):
+            if col not in cols:
+                conn.execute("ALTER TABLE links ADD COLUMN %s %s" % (col, decl))
+        # legacy plaintext passwords are removed; the admin password is set
+        # through /admin/setup with the token printed in the server console
+        conn.execute("DELETE FROM settings WHERE key = 'password'")
         conn.commit()
     finally:
         conn.close()
+    fill_network()
+
+
+def fill_network():
+    # the network kind is derived from the URL itself, never from what the
+    # submitter picked, so a clearnet link cannot pose as an onion service
+    import urllib.parse
+    for row in rows("SELECT id, url FROM links WHERE network IS NULL OR network = ''"):
+        host = (urllib.parse.urlsplit(row["url"]).netloc or "").lower()
+        net = "onion" if host.endswith(".onion") else "clearnet"
+        run("UPDATE links SET network = ? WHERE id = ?", (net, row["id"]))
 
 
 def seed():
@@ -206,6 +259,7 @@ def seed():
         conn.commit()
     finally:
         conn.close()
+    fill_network()
     return True
 
 
