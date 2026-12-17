@@ -62,6 +62,8 @@ button{font:inherit;cursor:pointer;border:0}
 .badge{font-size:10.5px;padding:2px 7px;border-radius:20px}
 .badge.ok{color:#8df0c8;border:1px solid rgba(141,240,200,.35)}
 .badge.sp{color:#f0c674;border:1px solid rgba(240,198,116,.4)}
+.badge.net{color:#9cc0f0;border:1px solid rgba(156,192,240,.4)}
+.addr{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13px;line-height:1.6;background:#0d1116;border:1px solid #1a2029;border-radius:9px;padding:12px 14px;word-break:break-all;user-select:all}
 .badge.wait{color:#f2a3b3;border:1px solid rgba(242,163,179,.35)}
 .card h3{margin:0 0 8px;font-size:16.5px;line-height:1.4}
 .card h3 a{text-decoration:none}

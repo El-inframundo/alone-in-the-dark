@@ -87,6 +87,8 @@ class App(BaseHTTPRequestHandler):
             ctype = "text/css; charset=utf-8"
         elif name.endswith(".woff2"):
             ctype = "font/woff2"
+        elif name.endswith(".js"):
+            ctype = "text/javascript; charset=utf-8"
         else:
             ctype = "application/octet-stream"
         self.send_header("Content-Type", ctype)
@@ -317,12 +319,18 @@ class App(BaseHTTPRequestHandler):
             return self.file("style.css")
         if path.startswith("/fonts/") and re.fullmatch(r"[a-z0-9._-]+", path[7:]):
             return self.file("fonts/" + path[7:])
+        if path == "/donate.js":
+            return self.file("donate.js")
         if path in ("/favicon.ico", "/favicon.svg"):
             return self.favicon()
         if path == "/latest":
             return self.send_html(views.latest())
         if path == "/search":
-            return self.send_html(views.search((p.get("q") or [""])[0].strip()[:80]))
+            try:
+                page = int((p.get("page") or ["1"])[0])
+            except ValueError:
+                page = 1
+            return self.send_html(views.search((p.get("q") or [""])[0].strip()[:80], page))
         if path == "/submit":
             return self.send_html(views.submit_form(options=self.options()))
         if path == "/advertise":
@@ -331,10 +339,17 @@ class App(BaseHTTPRequestHandler):
             return self.send_html(views.contact())
         if path == "/legal":
             return self.send_html(views.legal())
+        if path == "/donate":
+            return self.send_html(views.donate())
         if path.startswith("/c/"):
-            sort = (p.get("sort") or ["new"])[0]
-            page = views.category(path[3:], "clicks" if sort == "clicks" else "new")
-            return self.send_html(page) if page else self.not_found()
+            sort = "clicks" if (p.get("sort") or ["new"])[0] == "clicks" else "new"
+            net = (p.get("net") or [""])[0]
+            try:
+                page = int((p.get("page") or ["1"])[0])
+            except ValueError:
+                page = 1
+            out = views.category(path[3:], sort, page, net)
+            return self.send_html(out) if out else self.not_found()
         if path.startswith("/link/"):
             row = db.one("SELECT l.*, c.name, c.icon, c.slug AS cat_slug FROM links l LEFT JOIN categories c ON c.id = l.category_id WHERE l.slug = ? AND COALESCE(l.status, 'pending') = ?", (path[6:], "live"))
             return self.send_html(views.detail(row)) if row else self.not_found()
@@ -426,8 +441,9 @@ class App(BaseHTTPRequestHandler):
             note = "This link is already listed." if existing["status"] == "live" else "This link is already awaiting review."
             return self.send_html(views.submit_form(views.msg(note), self.options(cat_slug), f), 400)
         cat = db.one("SELECT id FROM categories WHERE slug = ?", (cat_slug,))
-        args = (title, url, (f.get("description") or "").strip()[:240], cat["id"] if cat else None, (f.get("tags") or "").strip()[:120], "pending", (f.get("email") or "").strip()[:120])
-        sql = "INSERT INTO links (slug, title, url, description, category_id, tags, verified, sponsored, clicks, created_at, status, email) VALUES (?, ?, ?, ?, ?, ?, 0, 0, 0, datetime(\"now\"), ?, ?)"
+        network = "onion" if urllib.parse.urlsplit(url).netloc.lower().endswith(".onion") else "clearnet"
+        args = (title, url, (f.get("description") or "").strip()[:240], cat["id"] if cat else None, (f.get("tags") or "").strip()[:120], "pending", (f.get("email") or "").strip()[:120], network)
+        sql = "INSERT INTO links (slug, title, url, description, category_id, tags, verified, sponsored, clicks, created_at, status, email, network) VALUES (?, ?, ?, ?, ?, ?, 0, 0, 0, datetime(\"now\"), ?, ?, ?)"
         # two concurrent submits can pick the same free slug between the check and the
         # insert, so retry on the unique constraint instead of dropping the request
         for attempt in range(6):
@@ -449,7 +465,10 @@ class App(BaseHTTPRequestHandler):
         elif action == "delete":
             db.run("DELETE FROM links WHERE id = ?", (raw_id,))
         elif action == "verify":
-            db.run("UPDATE links SET verified = 1 - verified WHERE id = ?", (raw_id,))
+            if db.one("SELECT verified FROM links WHERE id = ?", (raw_id,))["verified"]:
+                db.run("UPDATE links SET verified = 0, verified_at = NULL WHERE id = ?", (raw_id,))
+            else:
+                db.run("UPDATE links SET verified = 1, verified_at = datetime('now') WHERE id = ?", (raw_id,))
         elif action == "sponsor":
             db.run("UPDATE links SET sponsored = 1 - sponsored WHERE id = ?", (raw_id,))
         return self.redirect("/admin")

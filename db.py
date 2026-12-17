@@ -200,12 +200,27 @@ def init():
         cols = {r["name"] for r in conn.execute("PRAGMA table_info(links)")}
         if "email" not in cols:
             conn.execute("ALTER TABLE links ADD COLUMN email TEXT")
+        if "network" not in cols:
+            conn.execute("ALTER TABLE links ADD COLUMN network TEXT DEFAULT ''")
+        if "verified_at" not in cols:
+            conn.execute("ALTER TABLE links ADD COLUMN verified_at TEXT")
         # legacy plaintext passwords are removed; the admin password is set
         # through /admin/setup with the token printed in the server console
         conn.execute("DELETE FROM settings WHERE key = 'password'")
         conn.commit()
     finally:
         conn.close()
+    fill_network()
+
+
+def fill_network():
+    # the network kind is derived from the URL itself, never from what the
+    # submitter picked, so a clearnet link cannot pose as an onion service
+    import urllib.parse
+    for row in rows("SELECT id, url FROM links WHERE network IS NULL OR network = ''"):
+        host = (urllib.parse.urlsplit(row["url"]).netloc or "").lower()
+        net = "onion" if host.endswith(".onion") else "clearnet"
+        run("UPDATE links SET network = ? WHERE id = ?", (net, row["id"]))
 
 
 def seed():
@@ -222,6 +237,7 @@ def seed():
         conn.commit()
     finally:
         conn.close()
+    fill_network()
     return True
 
 

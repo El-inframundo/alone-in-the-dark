@@ -9,12 +9,13 @@ import guard
 
 ROOT = pathlib.Path(__file__).resolve().parent
 
-LINK_COLS = "l.id, l.slug, l.title, l.url, l.description, l.tags, l.status, l.verified, l.sponsored, l.clicks, l.created_at, c.name, c.icon"
+LINK_COLS = "l.id, l.slug, l.title, l.url, l.description, l.tags, l.status, l.verified, l.sponsored, l.clicks, l.created_at, l.network, l.verified_at, c.name, c.icon"
 BANNER_COLS = "id, slot, label, sub, image_url, target_url, active, impressions, clicks"
 CAT_COLS = "id, slug, name, icon, blurb, sort"
 
 NAV = [("cats", "/#cats", "Categories"), ("latest", "/latest", "Latest"), ("submit", "/submit", "Submit"), ("advertise", "/advertise", "Advertise")]
 
+PER_PAGE = 30
 TIERS = [
     ("Hero", "64", ["Top of the homepage", "1200px wide image", "Monthly click report"], " hot"),
     ("Inline", "38", ["Card between sections", "Clear ad badge", "Monthly click report"], ""),
@@ -90,6 +91,8 @@ def card(row, flags=""):
         badges += tpl("badge", {"cls": "ok", "text": "Verified"})
     if row["sponsored"]:
         badges += tpl("badge", {"cls": "sp", "text": "Featured"})
+    if (row["network"] or "") == "onion":
+        badges += tpl("badge", {"cls": "net", "text": "Onion"})
     tags = "".join(tpl("tag_link", {"tag": esc(t.strip()), "q": urlq(t.strip())}) for t in (row["tags"] or "").split(",") if t.strip())
     cat = esc((row["icon"] or "") + " " + (row["name"] or "Uncategorised"))
     return tpl("card", {
@@ -152,26 +155,56 @@ def home(viewer=""):
     return layout(db.setting("site_name", "") or "ALONE IN THE DARK", body, "cats")
 
 
-def sort_chips(slug, sort):
-    items = [("new", "Newest"), ("clicks", "Most clicked")]
-    return "".join(tpl("filter_link", {"on": " on" if key == sort else "", "href": "/c/" + esc(slug) + "?sort=" + key, "label": label}) for key, label in items)
+def cat_chips(slug, sort, net):
+    base = "/c/" + esc(slug) + "?"
+    out = ""
+    for key, label in [("new", "Newest"), ("clicks", "Most clicked")]:
+        on = " on" if key == sort else ""
+        out += tpl("filter_link", {"on": on, "href": base + "sort=" + key + ("&amp;net=" + net if net else ""), "label": label})
+    out += tpl("filter_link", {"on": "", "href": base + "sort=" + sort, "label": "All"})
+    for key, label in [("onion", "Onion only"), ("clearnet", "Clearnet only")]:
+        on = " on" if key == net else ""
+        out += tpl("filter_link", {"on": on, "href": base + "sort=" + sort + "&amp;net=" + key, "label": label})
+    return out
 
 
-def category(slug, sort="new"):
+def pager_html(prefix, page, pages):
+    if pages <= 1:
+        return ""
+    prev = '<a class="btn ghost sm" href="' + prefix + str(page - 1) + '">Newer</a>' if page > 1 else ""
+    nxt = '<a class="btn ghost sm" href="' + prefix + str(page + 1) + '">Older</a>' if page < pages else ""
+    return tpl("pager", {"prev": prev, "next": nxt, "info": "Page %d of %d" % (page, pages)})
+
+
+def category(slug, sort="new", page=1, net=""):
     row = db.one("SELECT " + CAT_COLS + " FROM categories WHERE slug = ?", (slug,))
     if not row:
         return None
+    net_sql = ""
+    args = ["live", row["id"]]
+    if net in ("onion", "clearnet"):
+        net_sql = " AND l.network = ?"
+        args.append(net)
+    total = db.one("SELECT COUNT() AS n FROM links l WHERE l.status = ? AND l.category_id = ?" + net_sql, args)["n"]
+    pages = max(1, (total + PER_PAGE - 1) // PER_PAGE)
+    page = min(max(page, 1), pages)
     order = "l.clicks DESC" if sort == "clicks" else "l.created_at DESC"
-    rows = db.rows("SELECT " + LINK_COLS + " FROM links l LEFT JOIN categories c ON c.id = l.category_id WHERE l.status = ? AND l.category_id = ? ORDER BY " + order, ("live", row["id"]))
+    rows = db.rows("SELECT " + LINK_COLS + " FROM links l LEFT JOIN categories c ON c.id = l.category_id WHERE l.status = ? AND l.category_id = ?" + net_sql + " ORDER BY " + order + " LIMIT ? OFFSET ?", args + [PER_PAGE, (page - 1) * PER_PAGE])
     sub = "<p class=" + chr(34) + "muted" + chr(34) + ">" + esc(row["blurb"] or "") + "</p>"
-    return listing("CATEGORY", row["name"], "".join(card(r, " sp" if r["sponsored"] else "") for r in rows), "cats", sort_chips(slug, sort), sub)
+    cards = "".join(card(r, " sp" if r["sponsored"] else "") for r in rows) + pager_html("/c/" + esc(slug) + "?sort=" + sort + ("&amp;net=" + net if net else "") + "&amp;page=", page, pages)
+    return listing("CATEGORY", row["name"], cards, "cats", cat_chips(slug, sort, net), sub)
 
 
-def search(q):
+def search(q, page=1):
     like = "%" + q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
-    rows = db.rows("SELECT " + LINK_COLS + " FROM links l LEFT JOIN categories c ON c.id = l.category_id WHERE l.status = ? AND (l.title LIKE ? ESCAPE '\\' OR l.description LIKE ? ESCAPE '\\' OR l.tags LIKE ? ESCAPE '\\') ORDER BY l.clicks DESC LIMIT 60", ("live", like, like, like))
+    where = " WHERE l.status = ? AND (l.title LIKE ? ESCAPE '\\' OR l.description LIKE ? ESCAPE '\\' OR l.tags LIKE ? ESCAPE '\\')"
+    total = db.one("SELECT COUNT() AS n FROM links l" + where, ("live", like, like, like))["n"]
+    pages = max(1, (total + PER_PAGE - 1) // PER_PAGE)
+    page = min(max(page, 1), pages)
+    rows = db.rows("SELECT " + LINK_COLS + " FROM links l LEFT JOIN categories c ON c.id = l.category_id" + where + " ORDER BY l.clicks DESC LIMIT ? OFFSET ?", ("live", like, like, like, PER_PAGE, (page - 1) * PER_PAGE))
     heading = "Search: " + q if q else "Search"
-    return listing("SEARCH", heading, "".join(card(r) for r in rows), "")
+    cards = "".join(card(r) for r in rows) + pager_html("/search?q=" + urlq(q) + "&amp;page=", page, pages)
+    return listing("SEARCH", heading, cards, "")
 
 
 def latest():
@@ -195,7 +228,8 @@ def detail(row):
         "tags": tags,
         "clicks": row["clicks"],
         "added": esc((row["created_at"] or "")[:10]),
-        "status": "Verified" if row["verified"] else "Unverified",
+        "net": "Onion service" if (row["network"] or "") == "onion" else "Clearnet",
+        "status": ("Verified on " + (row["verified_at"] or "")[:10]) if row["verified"] and row["verified_at"] else ("Verified" if row["verified"] else "Not verified"),
     })
     return layout(row["title"], body)
 
@@ -315,6 +349,11 @@ def find_same_url(url):
         if norm_url(row["url"]) == want:
             return row
     return None
+
+
+def donate():
+    body = tpl("donate", {})
+    return layout("Support the project", body)
 
 
 def not_found():
