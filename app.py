@@ -14,6 +14,11 @@ import views
 import checker
 
 PORT = int(os.environ.get("PORT") or 8000)
+# optional deployment switches: ONION_URL adds an Onion-Location header on
+# every HTML response (Tor Browser then offers the onion mirror), and
+# AITD_SECURE_COOKIE=1 marks the session cookie Secure for HTTPS clearnet
+ONION_URL = os.environ.get("ONION_URL", "").strip()
+SECURE_COOKIE = os.environ.get("AITD_SECURE_COOKIE", "") == "1"
 MAX_BODY = 64 * 1024
 PER_PAGE = 50
 READ_TIMEOUT = 10
@@ -53,6 +58,14 @@ class App(BaseHTTPRequestHandler):
         except (BrokenPipeError, ConnectionResetError):
             self.close_connection = True
 
+    def cookie(self, token, max_age):
+        # HttpOnly + SameSite always; Secure only when the operator says the
+        # deployment is served over HTTPS (an onion service is not)
+        parts = [f"sid={token}", "HttpOnly", "Path=/", "SameSite=Lax", f"Max-Age={max_age}"]
+        if SECURE_COOKIE:
+            parts.append("Secure")
+        return "; ".join(parts)
+
     def send_html(self, body, code=200):
         raw = body.encode("utf-8")
         self.send_response(code)
@@ -62,6 +75,8 @@ class App(BaseHTTPRequestHandler):
         self.send_header("Referrer-Policy", "same-origin")
         self.send_header("X-Frame-Options", "DENY")
         self.send_header("Content-Security-Policy", CSP)
+        if ONION_URL:
+            self.send_header("Onion-Location", ONION_URL + self.path)
         if self.close_connection:
             self.send_header("Connection", "close")
         self.end_headers()
@@ -405,8 +420,7 @@ class App(BaseHTTPRequestHandler):
                     SESSIONS.pop(stale, None)
                 token = secrets.token_urlsafe(24)
                 SESSIONS[token] = {"t": now, "csrf": secrets.token_urlsafe(16)}
-                cookie = f"sid={token}; HttpOnly; Path=/; SameSite=Lax; Max-Age={SESSION_TTL}"
-                return self.redirect("/admin", cookie)
+                return self.redirect("/admin", self.cookie(token, SESSION_TTL))
             if not stored:
                 return self.send_html(views.admin_setup(views.msg("Set the admin password first, using the token printed in the server console.")), 400)
             return self.send_html(views.admin_login(views.msg("Incorrect password")), 401)
@@ -414,8 +428,7 @@ class App(BaseHTTPRequestHandler):
             return self.setup_password()
         if path == "/admin/logout":
             SESSIONS.pop(self.sid(), None)
-            cookie = "sid=; HttpOnly; Path=/; SameSite=Lax; Max-Age=0"
-            return self.redirect("/admin", cookie)
+            return self.redirect("/admin", self.cookie("", 0))
         if not self.authed():
             return self.redirect("/admin")
         if not self.csrf_ok():
@@ -564,8 +577,7 @@ class App(BaseHTTPRequestHandler):
         db.run("DELETE FROM settings WHERE key = 'setup_token'")
         token = secrets.token_urlsafe(24)
         SESSIONS[token] = {"t": time.time(), "csrf": secrets.token_urlsafe(16)}
-        cookie = f"sid={token}; HttpOnly; Path=/; SameSite=Lax; Max-Age={SESSION_TTL}"
-        return self.redirect("/admin", cookie)
+        return self.redirect("/admin", self.cookie(token, SESSION_TTL))
 
     def save_settings(self):
         f = self.form()
