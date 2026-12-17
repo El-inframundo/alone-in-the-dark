@@ -191,11 +191,10 @@ LINKS = [
     ("snyk", "Snyk", "https://snyk.io", "Dependency vulnerability scans", "dev", "vulns,scan", 0, 0, 260, 130),
 ]
 
-BANNERS = [
-    ("hero", "DARK VIDEO", "Night streaming, no ads", None, "https://example.com", 1, 0, 0),
-    ("hero", "ADMAX", "Ad network for dark sites", None, "https://example.com", 1, 0, 0),
-    ("inline", "VERIFIED.LINKS", "Links verified daily", None, "https://example.com", 1, 0, 0),
-]
+# the original demo banners (DARK VIDEO / ADMAX / VERIFIED.LINKS pointing at
+# example.com) were never real placements; init() also cleans them up from
+# databases that were seeded before they were removed
+BANNERS = []
 
 SETTINGS = [
     ("site_name", "ALONE IN THE DARK"),
@@ -229,6 +228,8 @@ def init():
         # legacy plaintext passwords are removed; the admin password is set
         # through /admin/setup with the token printed in the server console
         conn.execute("DELETE FROM settings WHERE key = 'password'")
+        # demo banners pointed at example.com and were never real placements
+        conn.execute("DELETE FROM banners WHERE target_url LIKE '%example.com%'")
         conn.commit()
     finally:
         conn.close()

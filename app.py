@@ -339,6 +339,20 @@ class App(BaseHTTPRequestHandler):
             return self.file("donate.js")
         if path in ("/favicon.ico", "/favicon.svg"):
             return self.favicon()
+        if path == "/robots.txt":
+            # keep crawlers out of the admin panel and click trackers
+            body = ("User-agent: *\n"
+                    "Disallow: /admin\n"
+                    "Disallow: /go/\n"
+                    "Disallow: /banner/\n")
+            raw = body.encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "text/plain; charset=utf-8")
+            self.send_header("Content-Length", str(len(raw)))
+            self.end_headers()
+            if self.command != "HEAD":
+                self.write(raw)
+            return
         if path == "/latest":
             return self.send_html(views.latest())
         if path == "/search":

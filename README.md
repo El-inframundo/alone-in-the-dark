@@ -43,6 +43,7 @@ db.py      schema, connection helpers, seed data
 views.py   escaping, templates, page rendering
 guard.py   rate limits and click/impression de-duplication
 checker.py automated link availability checks
+qr.py       hand-written QR encoder (donation codes, zero deps)
 tpl/       HTML fragments
 public/    stylesheet + self-hosted fonts (SIL OFL)
 ```

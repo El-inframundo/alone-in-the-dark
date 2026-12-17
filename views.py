@@ -72,6 +72,7 @@ def layout(title, body, active=""):
     foot = esc(site) + (" — " + esc(tagline) if tagline else "")
     return tpl("layout", {
         "page_title": page_title,
+        "meta_desc": esc(tagline or "A curated directory of onion and clearnet services."),
         "body": body,
         "nav": nav(active),
         "ticker": tpl("ticker", {"live": s["live"], "cats": s["cats"], "fresh": s["fresh"]}),
@@ -427,8 +428,20 @@ def find_same_url(url):
     return None
 
 
+# donation addresses are kept VERBATIM as provided by the operator;
+# never edit, reformat or shorten them
+BTC_ADDRESS = 'bc1qphr4argkfgfe96yx2czremle5uknugtatr3u7f'
+XMR_ADDRESS = '42fxnPXe662Vv8GENMg18W1YXK5BtFvzjd2LDYhpsEywDaX4mGBndXbSMNgmaSh6hyMZbLGLjQrN6JJ4CGRKU4V8VT9BHQ'
+
+
 def donate():
-    body = tpl("donate", {})
+    import qr
+    body = tpl("donate", {
+        "btc": esc(BTC_ADDRESS),
+        "xmr": esc(XMR_ADDRESS),
+        "qr_btc": qr.qr_svg(BTC_ADDRESS),
+        "qr_xmr": qr.qr_svg(XMR_ADDRESS),
+    })
     return layout("Support the project", body)
 
 
