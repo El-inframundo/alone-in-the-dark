@@ -1,7 +1,7 @@
 <section class="block narrow">
  <div class="block-head"><h1 class="h1">Settings</h1><a class="btn ghost sm" href="/admin">Back</a></div>
  {{msg}}
- <form class="form" method="post" action="/admin/settings">
+ <form class="form" method="post" action="/admin/settings"><input type="hidden" name="csrf" value="{{csrf}}">
  <label for="site_name">Site name</label>
  <input id="site_name" name="site_name" value="{{site_name}}" maxlength="60">
  <label for="tagline">Tagline</label>

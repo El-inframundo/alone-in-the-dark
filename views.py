@@ -1,9 +1,11 @@
 import html
 import pathlib
 import re
+import time
 import urllib.parse
 
 import db
+import guard
 
 ROOT = pathlib.Path(__file__).resolve().parent
 
@@ -109,11 +111,12 @@ def banner_image(url):
     return '<img class="banner-img" src="' + esc(url) + '" alt="" loading="lazy">'
 
 
-def banner_slot(slot):
+def banner_slot(slot, viewer=""):
     rows = db.rows("SELECT " + BANNER_COLS + " FROM banners WHERE slot = ? AND active = 1 ORDER BY id", (slot,))
     if not rows:
         return ""
-    db.run("UPDATE banners SET impressions = impressions + 1 WHERE slot = ? AND active = 1", (slot,))
+    if not guard.seen_recently("imp:" + viewer, slot, 60):
+        db.run("UPDATE banners SET impressions = impressions + 1 WHERE slot = ? AND active = 1", (slot,))
     items = "".join(tpl("banner", {"id": r["id"], "label": esc(r["label"]), "sub": esc(r["sub"]), "image": banner_image(r["image_url"])}) for r in rows)
     return tpl("banner_slot", {"slot": slot, "items": items})
 
@@ -130,7 +133,7 @@ def listing(kicker, heading, cards, active, filters="", sub=""):
     return layout(heading, body, active)
 
 
-def home():
+def home(viewer=""):
     s = db.stats()
     cats = db.rows("SELECT " + CAT_COLS + ", (SELECT COUNT() FROM links l WHERE l.category_id = categories.id AND l.status = ?) AS n FROM categories ORDER BY sort", ("live",))
     tiles = "".join(tpl("cat_tile", {"slug": esc(r["slug"]), "icon": esc(r["icon"]), "name": esc(r["name"]), "count": r["n"]}) for r in cats)
@@ -142,8 +145,8 @@ def home():
         "stats": stats_block(),
         "cats": tiles,
         "cats_count": s["cats"],
-        "banners_hero": banner_slot("hero"),
-        "banner_inline": banner_slot("inline"),
+        "banners_hero": banner_slot("hero", viewer),
+        "banner_inline": banner_slot("inline", viewer),
         "cards": "".join(card(r, " sp" if r["sponsored"] else "") for r in latest),
     })
     return layout(db.setting("site_name", "") or "ALONE IN THE DARK", body, "cats")
@@ -201,6 +204,7 @@ def submit_form(message="", options="", data=None):
     # echo what was typed so a validation error does not wipe the whole form
     data = data or {}
     body = tpl("submit", {
+        "ts": str(int(time.time())),
         "msg": message,
         "options": options,
         "title": esc(data.get("title", "")),
@@ -235,11 +239,11 @@ def admin_setup(message="", token=""):
     return layout("First-run setup", tpl("admin_setup", {"msg": message, "token": esc(token)}))
 
 
-def admin_dash(pending, links, page=1, pages=1, total=0):
+def admin_dash(pending, links, page=1, pages=1, total=0, csrf=""):
     s = db.stats()
     pend = ""
     for r in pending:
-        pend += tpl("pending", {"id": r["id"], "cat": esc((r["icon"] or "") + " " + (r["name"] or "Uncategorised")), "title": esc(r["title"]), "url": esc(r["url"]), "desc": esc(r["description"]), "email": email_line(r["email"])})
+        pend += tpl("pending", {"id": r["id"], "csrf": esc(csrf), "cat": esc((r["icon"] or "") + " " + (r["name"] or "Uncategorised")), "title": esc(r["title"]), "url": esc(r["url"]), "desc": esc(r["description"]), "email": email_line(r["email"])})
     rows = ""
     for r in links:
         badges = tpl("badge", {"cls": "ok", "text": "Verified"}) if r["verified"] else ""
@@ -247,6 +251,7 @@ def admin_dash(pending, links, page=1, pages=1, total=0):
             badges += tpl("badge", {"cls": "sp", "text": "Featured"})
         rows += tpl("admin_link", {
             "id": r["id"],
+            "csrf": esc(csrf),
             "cat": esc((r["icon"] or "") + " " + (r["name"] or "Uncategorised")),
             "badges": badges,
             "slug": esc(r["slug"]),
@@ -261,15 +266,16 @@ def admin_dash(pending, links, page=1, pages=1, total=0):
         prev = '<a class="btn ghost sm" href="/admin?page=%d">Newer</a>' % (page - 1) if page > 1 else ""
         nxt = '<a class="btn ghost sm" href="/admin?page=%d">Older</a>' % (page + 1) if page < pages else ""
         pager = tpl("pager", {"prev": prev, "next": nxt, "info": "Page %d of %d" % (page, pages)})
-    body = tpl("admin_dash", {"stats": stats_block(), "pending": pend, "pending_count": len(pending), "links": rows, "links_count": total, "pager": pager})
+    body = tpl("admin_dash", {"csrf": esc(csrf), "stats": stats_block(), "pending": pend, "pending_count": len(pending), "links": rows, "links_count": total, "pager": pager})
     return layout("Admin panel", body)
 
 
-def admin_banners(rows, message=""):
+def admin_banners(rows, message="", csrf=""):
     items = ""
     for r in rows:
         items += tpl("admin_banner", {
             "id": r["id"],
+            "csrf": esc(csrf),
             "slot": esc(r["slot"]),
             "state": "Active" if r["active"] else "Paused",
             "label": esc(r["label"]),
@@ -278,14 +284,37 @@ def admin_banners(rows, message=""):
             "clicks": r["clicks"],
             "toggle_label": "Pause" if r["active"] else "Resume",
         })
-    body = tpl("admin_banners", {"msg": message, "banners": items})
+    body = tpl("admin_banners", {"csrf": esc(csrf), "msg": message, "banners": items})
     return layout("Banners", body)
 
 
-def admin_settings(message=""):
+def admin_settings(message="", csrf=""):
     data = {k: esc(db.setting(k, "")) for k in ("site_name", "tagline", "hero_title", "hero_sub", "contact")}
     data["msg"] = message
+    data["csrf"] = esc(csrf)
     return layout("Settings", tpl("admin_settings", data))
+
+
+def page_msg(title, text):
+    return layout(title, tpl("page_msg", {"title": esc(title), "text": esc(text)}))
+
+
+def legal():
+    body = tpl("legal", {})
+    return layout("Privacy and disclaimer", body)
+
+
+def norm_url(url):
+    parts = urllib.parse.urlsplit(url.strip().lower())
+    return parts.netloc + parts.path.rstrip("/")
+
+
+def find_same_url(url):
+    want = norm_url(url)
+    for row in db.rows("SELECT slug, status, url FROM links"):
+        if norm_url(row["url"]) == want:
+            return row
+    return None
 
 
 def not_found():

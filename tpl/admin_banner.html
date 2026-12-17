@@ -4,7 +4,7 @@
  <p class="card-desc">{{sub}}</p>
  <p class="clicks">{{impressions}} views · {{clicks}} clicks</p>
  <div class="row">
- <form method="post" action="/admin/banner/{{id}}/toggle"><button class="btn ghost sm">{{toggle_label}}</button></form>
- <form method="post" action="/admin/banner/{{id}}/delete"><button class="btn danger sm">Delete</button></form>
+ <form method="post" action="/admin/banner/{{id}}/toggle"><input type="hidden" name="csrf" value="{{csrf}}"><button class="btn ghost sm">{{toggle_label}}</button></form>
+ <form method="post" action="/admin/banner/{{id}}/delete"><input type="hidden" name="csrf" value="{{csrf}}"><button class="btn danger sm">Delete</button></form>
  </div>
 </article>

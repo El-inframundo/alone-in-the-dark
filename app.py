@@ -9,6 +9,7 @@ import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import db
+import guard
 import views
 
 PORT = int(os.environ.get("PORT") or 8000)
@@ -18,6 +19,8 @@ READ_TIMEOUT = 10
 SESSIONS = {}
 SESSION_TTL = 12 * 3600
 SLUG_RE = re.compile("[^a-z0-9]+")
+# inline styles are not used, banner images may point at advertiser hosts
+CSP = "default-src 'self'; img-src 'self' http: https: data:; style-src 'self'; font-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"
 
 FAVICON = (
     '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" '
@@ -56,6 +59,8 @@ class App(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(raw)))
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Referrer-Policy", "same-origin")
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Content-Security-Policy", CSP)
         if self.close_connection:
             self.send_header("Connection", "close")
         self.end_headers()
@@ -235,14 +240,25 @@ class App(BaseHTTPRequestHandler):
         token = self.sid()
         if not token:
             return False
-        seen = SESSIONS.get(token)
-        if seen is None:
+        sess = SESSIONS.get(token)
+        if sess is None:
             return False
-        if time.time() - seen > SESSION_TTL:
+        if time.time() - sess["t"] > SESSION_TTL:
             SESSIONS.pop(token, None)
             return False
-        SESSIONS[token] = time.time()
+        sess["t"] = time.time()
         return True
+
+    def csrf(self):
+        sess = SESSIONS.get(self.sid() or "")
+        return sess["csrf"] if sess else ""
+
+    def csrf_ok(self):
+        sess = SESSIONS.get(self.sid() or "")
+        return bool(sess) and self.form().get("csrf") == sess["csrf"]
+
+    def ip(self):
+        return self.client_address[0]
 
     def options(self, selected=""):
         rows = db.rows("SELECT * FROM categories ORDER BY sort")
@@ -262,7 +278,8 @@ class App(BaseHTTPRequestHandler):
         row = db.one("SELECT id, url FROM links WHERE id = ?", (raw_id,))
         if not row:
             return self.not_found()
-        db.run("UPDATE links SET clicks = clicks + 1 WHERE id = ?", (row["id"],))
+        if not guard.seen_recently("click:" + self.ip(), row["id"], 60):
+            db.run("UPDATE links SET clicks = clicks + 1 WHERE id = ?", (row["id"],))
         return self.redirect(row["url"])
 
     def banner_go(self, raw_id):
@@ -271,7 +288,8 @@ class App(BaseHTTPRequestHandler):
         row = db.one("SELECT id, target_url FROM banners WHERE id = ?", (raw_id,))
         if not row:
             return self.not_found()
-        db.run("UPDATE banners SET clicks = clicks + 1 WHERE id = ?", (row["id"],))
+        if not guard.seen_recently("bclick:" + self.ip(), row["id"], 60):
+            db.run("UPDATE banners SET clicks = clicks + 1 WHERE id = ?", (row["id"],))
         return self.redirect(row["target_url"] or "/")
 
     def dash(self, query=""):
@@ -285,7 +303,7 @@ class App(BaseHTTPRequestHandler):
             page = 1
         page = min(max(page, 1), pages)
         links = db.rows("SELECT l.*, c.name, c.icon FROM links l LEFT JOIN categories c ON c.id = l.category_id WHERE COALESCE(l.status, 'pending') != ? ORDER BY l.id DESC LIMIT ? OFFSET ?", ("pending", PER_PAGE, (page - 1) * PER_PAGE))
-        return self.send_html(views.admin_dash(pending, links, page, pages, total))
+        return self.send_html(views.admin_dash(pending, links, page, pages, total, csrf=self.csrf()))
 
     def do_GET(self):
         path, _, query = self.path.partition("?")
@@ -294,7 +312,7 @@ class App(BaseHTTPRequestHandler):
             path = path.rstrip("/") or "/"
         p = urllib.parse.parse_qs(query)
         if path == "/":
-            return self.send_html(views.home())
+            return self.send_html(views.home(self.ip()))
         if path == "/style.css":
             return self.file("style.css")
         if path.startswith("/fonts/") and re.fullmatch(r"[a-z0-9._-]+", path[7:]):
@@ -311,6 +329,8 @@ class App(BaseHTTPRequestHandler):
             return self.send_html(views.advertise())
         if path == "/contact":
             return self.send_html(views.contact())
+        if path == "/legal":
+            return self.send_html(views.legal())
         if path.startswith("/c/"):
             sort = (p.get("sort") or ["new"])[0]
             page = views.category(path[3:], "clicks" if sort == "clicks" else "new")
@@ -335,9 +355,9 @@ class App(BaseHTTPRequestHandler):
         if path == "/admin/login":
             return self.redirect("/admin") if self.authed() else self.send_html(views.admin_login())
         if path == "/admin/banners":
-            return self.send_html(views.admin_banners(db.rows("SELECT * FROM banners ORDER BY id DESC"))) if self.authed() else self.redirect("/admin")
+            return self.send_html(views.admin_banners(db.rows("SELECT * FROM banners ORDER BY id DESC"), csrf=self.csrf())) if self.authed() else self.redirect("/admin")
         if path == "/admin/settings":
-            return self.send_html(views.admin_settings()) if self.authed() else self.redirect("/admin")
+            return self.send_html(views.admin_settings(csrf=self.csrf())) if self.authed() else self.redirect("/admin")
         return self.not_found()
 
     def do_POST(self):
@@ -352,13 +372,15 @@ class App(BaseHTTPRequestHandler):
         if path == "/submit":
             return self.submit()
         if path == "/admin/login":
+            if guard.limited("login:" + self.ip(), *guard.LIMITS["login"]):
+                return self.send_html(views.page_msg("Too many attempts", "Too many failed sign-ins. Wait a few minutes and try again."), 429)
             stored = db.setting("password_hash")
             if stored and db.check_password(self.form().get("password") or "", stored):
                 now = time.time()
-                for stale in [t for t, seen in SESSIONS.items() if now - seen > SESSION_TTL]:
+                for stale in [t for t, sess in SESSIONS.items() if now - sess["t"] > SESSION_TTL]:
                     SESSIONS.pop(stale, None)
                 token = secrets.token_urlsafe(24)
-                SESSIONS[token] = now
+                SESSIONS[token] = {"t": now, "csrf": secrets.token_urlsafe(16)}
                 cookie = f"sid={token}; HttpOnly; Path=/; SameSite=Lax; Max-Age={SESSION_TTL}"
                 return self.redirect("/admin", cookie)
             if not stored:
@@ -372,6 +394,8 @@ class App(BaseHTTPRequestHandler):
             return self.redirect("/admin", cookie)
         if not self.authed():
             return self.redirect("/admin")
+        if not self.csrf_ok():
+            return self.send_html(views.page_msg("Blocked", "Invalid security token. Go back, reload the page and try again."), 403)
         if parts[:2] == ["admin", "link"] and len(parts) == 4:
             return self.link_action(parts[2], parts[3])
         if parts[:2] == ["admin", "banner"] and len(parts) == 4:
@@ -383,14 +407,24 @@ class App(BaseHTTPRequestHandler):
         return self.not_found()
 
     def submit(self):
+        if guard.limited("submit:" + self.ip(), *guard.LIMITS["submit"]):
+            return self.send_html(views.page_msg("Slow down", "Too many submissions from your address. Try again later."), 429)
         f = self.form()
         title = (f.get("title") or "").strip()[:80]
         url = (f.get("url") or "").strip()[:500]
         cat_slug = f.get("category") or ""
+        # bots that fill the honeypot field, or fire the form faster than a
+        # human could read it, get the success screen without a database row
+        if f.get("website") or not f.get("ts") or not f.get("ts").isdigit() or time.time() - int(f["ts"]) < 3 or time.time() - int(f["ts"]) > 86400:
+            return self.send_html(views.submit_form(views.msg("Received. It will be reviewed within 48 hours.", True), self.options()))
         if self.body_too_large:
             return self.send_html(views.submit_form(views.msg("Form is too large. Keep the fields short and try again."), self.options(cat_slug), f), 400)
         if not title or not url.startswith(("http://", "https://")):
             return self.send_html(views.submit_form(views.msg("Name is required and the URL must start with http:// or https://"), self.options(cat_slug), f), 400)
+        existing = views.find_same_url(url)
+        if existing:
+            note = "This link is already listed." if existing["status"] == "live" else "This link is already awaiting review."
+            return self.send_html(views.submit_form(views.msg(note), self.options(cat_slug), f), 400)
         cat = db.one("SELECT id FROM categories WHERE slug = ?", (cat_slug,))
         args = (title, url, (f.get("description") or "").strip()[:240], cat["id"] if cat else None, (f.get("tags") or "").strip()[:120], "pending", (f.get("email") or "").strip()[:120])
         sql = "INSERT INTO links (slug, title, url, description, category_id, tags, verified, sponsored, clicks, created_at, status, email) VALUES (?, ?, ?, ?, ?, ?, 0, 0, 0, datetime(\"now\"), ?, ?)"
@@ -435,11 +469,11 @@ class App(BaseHTTPRequestHandler):
         target = (f.get("target_url") or "").strip()
         image = (f.get("image_url") or "").strip()
         if not label:
-            return self.send_html(views.admin_banners(db.rows("SELECT * FROM banners ORDER BY id DESC"), views.msg("Primary text is required")), 400)
+            return self.send_html(views.admin_banners(db.rows("SELECT * FROM banners ORDER BY id DESC"), views.msg("Primary text is required"), self.csrf()), 400)
         if not target.startswith(("http://", "https://")):
-            return self.send_html(views.admin_banners(db.rows("SELECT * FROM banners ORDER BY id DESC"), views.msg("Target URL must start with http:// or https://")), 400)
+            return self.send_html(views.admin_banners(db.rows("SELECT * FROM banners ORDER BY id DESC"), views.msg("Target URL must start with http:// or https://"), self.csrf()), 400)
         if image and not image.startswith(("http://", "https://")):
-            return self.send_html(views.admin_banners(db.rows("SELECT * FROM banners ORDER BY id DESC"), views.msg("Image URL must start with http:// or https://")), 400)
+            return self.send_html(views.admin_banners(db.rows("SELECT * FROM banners ORDER BY id DESC"), views.msg("Image URL must start with http:// or https://"), self.csrf()), 400)
         db.run("INSERT INTO banners (slot, label, sub, image_url, target_url, active, impressions, clicks) VALUES (?, ?, ?, ?, ?, 1, 0, 0)",
                 ("inline" if f.get("slot") == "inline" else "hero", label[:40], (f.get("sub") or "").strip()[:70], image[:500] or None, target[:500]))
         return self.redirect("/admin/banners")
@@ -459,7 +493,7 @@ class App(BaseHTTPRequestHandler):
         db.put_setting("password_hash", db.hash_password(password))
         db.run("DELETE FROM settings WHERE key = 'setup_token'")
         token = secrets.token_urlsafe(24)
-        SESSIONS[token] = time.time()
+        SESSIONS[token] = {"t": time.time(), "csrf": secrets.token_urlsafe(16)}
         cookie = f"sid={token}; HttpOnly; Path=/; SameSite=Lax; Max-Age={SESSION_TTL}"
         return self.redirect("/admin", cookie)
 
@@ -473,9 +507,9 @@ class App(BaseHTTPRequestHandler):
         new_password = f.get("new_password") or ""
         if new_password:
             if len(new_password) < 8:
-                return self.send_html(views.admin_settings(views.msg("Password must be at least 8 characters.")), 400)
+                return self.send_html(views.admin_settings(views.msg("Password must be at least 8 characters."), self.csrf()), 400)
             db.put_setting("password_hash", db.hash_password(new_password))
-        return self.send_html(views.admin_settings(views.msg("Saved", True)))
+        return self.send_html(views.admin_settings(views.msg("Saved", True), self.csrf()))
 
 
 if __name__ == "__main__":
