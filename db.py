@@ -46,6 +46,16 @@ CREATE TABLE IF NOT EXISTS settings (
  key TEXT PRIMARY KEY,
  value TEXT
 );
+CREATE TABLE IF NOT EXISTS ad_requests (
+ id INTEGER PRIMARY KEY AUTOINCREMENT,
+ tier TEXT,
+ label TEXT,
+ contact TEXT,
+ url TEXT,
+ message TEXT,
+ status TEXT DEFAULT 'pending',
+ created_at TEXT DEFAULT NULL
+);
 CREATE INDEX IF NOT EXISTS idx_links_cat ON links(category_id, status);
 CREATE INDEX IF NOT EXISTS idx_links_status ON links(status, created_at);
 CREATE INDEX IF NOT EXISTS idx_banners_slot ON banners(slot, active);
@@ -187,7 +197,9 @@ SETTINGS = [
     ("tagline", "A curated dark web directory"),
     ("hero_title", "Find onion services worth trusting."),
     ("hero_sub", "A hand-checked directory of onion links, built for privacy and speed. No accounts, no trackers, no bloat."),
-    ("ad_from", "from 64 USD / month"),
+    ("ad_price_hero", "64"),
+    ("ad_price_inline", "38"),
+    ("ad_price_featured", "19"),
     ("contact", "ads@alone.onion"),
 ]
 

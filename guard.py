@@ -8,6 +8,7 @@ SEEN = {}
 LIMITS = {
     "submit": (5, 3600),
     "login": (8, 900),
+    "adreq": (3, 3600),
 }
 
 

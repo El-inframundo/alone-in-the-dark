@@ -17,9 +17,9 @@ NAV = [("cats", "/#cats", "Categories"), ("latest", "/latest", "Latest"), ("subm
 
 PER_PAGE = 30
 TIERS = [
-    ("Hero", "64", ["Top of the homepage", "1200px wide image", "Monthly click report"], " hot"),
-    ("Inline", "38", ["Card between sections", "Clear ad badge", "Monthly click report"], ""),
-    ("Featured listing", "19", ["Highlighted card in a category", "Featured badge", "Review priority"], ""),
+    ("Hero", "ad_price_hero", ["Top of the homepage", "1200px wide image", "Monthly click report"], " hot"),
+    ("Inline", "ad_price_inline", ["Card between sections", "Clear ad badge", "Monthly click report"], ""),
+    ("Featured listing", "ad_price_featured", ["Highlighted card in a category", "Featured badge", "Review priority"], ""),
 ]
 
 
@@ -252,10 +252,45 @@ def submit_form(message="", options="", data=None):
 
 def advertise():
     tiers = ""
-    for name, price, points, hot in TIERS:
-        tiers += tpl("tier", {"hot": hot, "name": esc(name), "price": price, "points": "".join(tpl("point", {"text": esc(p)}) for p in points)})
+    for name, key, points, hot in TIERS:
+        tiers += tpl("tier", {"hot": hot, "name": esc(name), "price": esc(db.setting(key, "contact us")), "points": "".join(tpl("point", {"text": esc(p)}) for p in points)})
     body = tpl("advertise", {"site": esc(db.setting("site_name", "") or "ALONE IN THE DARK"), "tiers": tiers})
     return layout("Advertise", body, "advertise")
+
+
+def book_form(message="", tier="", data=None):
+    data = data or {}
+    body = tpl("book", {
+        "msg": message,
+        "tier": esc(tier),
+        "tier_sel_hero": " selected" if tier == "hero" else "",
+        "tier_sel_inline": " selected" if tier == "inline" else "",
+        "tier_sel_featured": " selected" if tier == "featured" else "",
+        "ts": str(int(time.time())),
+        "label": esc(data.get("label", "")),
+        "url": esc(data.get("url", "")),
+        "contact": esc(data.get("contact", "")),
+        "message": esc(data.get("message", "")),
+    })
+    return layout("Book an ad slot", body, "advertise")
+
+
+def admin_ads(rows, message="", csrf=""):
+    items = ""
+    for r in rows:
+        items += tpl("admin_ad", {
+            "id": r["id"],
+            "csrf": esc(csrf),
+            "tier": esc((r["tier"] or "?").title()),
+            "state": esc((r["status"] or "pending").title()),
+            "label": esc(r["label"]),
+            "contact": esc(r["contact"]),
+            "url": esc(r["url"]),
+            "message": esc(r["message"]),
+            "created": esc((r["created_at"] or "")[:10]),
+        })
+    body = tpl("admin_ads", {"csrf": esc(csrf), "msg": message, "requests": items})
+    return layout("Ad requests", body)
 
 
 def contact():
@@ -316,6 +351,7 @@ def admin_banners(rows, message="", csrf=""):
             "sub": esc(r["sub"]),
             "impressions": r["impressions"],
             "clicks": r["clicks"],
+            "ctr": ("%.1f%%" % (100.0 * r["clicks"] / r["impressions"])) if r["impressions"] else "-",
             "toggle_label": "Pause" if r["active"] else "Resume",
         })
     body = tpl("admin_banners", {"csrf": esc(csrf), "msg": message, "banners": items})
@@ -323,7 +359,7 @@ def admin_banners(rows, message="", csrf=""):
 
 
 def admin_settings(message="", csrf=""):
-    data = {k: esc(db.setting(k, "")) for k in ("site_name", "tagline", "hero_title", "hero_sub", "contact")}
+    data = {k: esc(db.setting(k, "")) for k in ("site_name", "tagline", "hero_title", "hero_sub", "contact", "ad_price_hero", "ad_price_inline", "ad_price_featured")}
     data["msg"] = message
     data["csrf"] = esc(csrf)
     return layout("Settings", tpl("admin_settings", data))

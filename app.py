@@ -335,6 +335,8 @@ class App(BaseHTTPRequestHandler):
             return self.send_html(views.submit_form(options=self.options()))
         if path == "/advertise":
             return self.send_html(views.advertise())
+        if path == "/advertise/book":
+            return self.send_html(views.book_form())
         if path == "/contact":
             return self.send_html(views.contact())
         if path == "/legal":
@@ -371,6 +373,8 @@ class App(BaseHTTPRequestHandler):
             return self.redirect("/admin") if self.authed() else self.send_html(views.admin_login())
         if path == "/admin/banners":
             return self.send_html(views.admin_banners(db.rows("SELECT * FROM banners ORDER BY id DESC"), csrf=self.csrf())) if self.authed() else self.redirect("/admin")
+        if path == "/admin/ads":
+            return self.send_html(views.admin_ads(db.rows("SELECT * FROM ad_requests ORDER BY id DESC"), csrf=self.csrf())) if self.authed() else self.redirect("/admin")
         if path == "/admin/settings":
             return self.send_html(views.admin_settings(csrf=self.csrf())) if self.authed() else self.redirect("/admin")
         return self.not_found()
@@ -386,6 +390,8 @@ class App(BaseHTTPRequestHandler):
         parts = path.strip("/").split("/")
         if path == "/submit":
             return self.submit()
+        if path == "/advertise/book":
+            return self.book()
         if path == "/admin/login":
             if guard.limited("login:" + self.ip(), *guard.LIMITS["login"]):
                 return self.send_html(views.page_msg("Too many attempts", "Too many failed sign-ins. Wait a few minutes and try again."), 429)
@@ -415,6 +421,8 @@ class App(BaseHTTPRequestHandler):
             return self.link_action(parts[2], parts[3])
         if parts[:2] == ["admin", "banner"] and len(parts) == 4:
             return self.banner_action(parts[2], parts[3])
+        if parts[:2] == ["admin", "ads"] and len(parts) == 4:
+            return self.ad_action(parts[2])
         if path == "/admin/banner/add":
             return self.banner_add()
         if path == "/admin/settings":
@@ -497,6 +505,36 @@ class App(BaseHTTPRequestHandler):
                 ("inline" if f.get("slot") == "inline" else "hero", label[:40], (f.get("sub") or "").strip()[:70], image[:500] or None, target[:500]))
         return self.redirect("/admin/banners")
 
+    def book(self):
+        f = self.form()
+        tier = f.get("tier") if f.get("tier") in ("hero", "inline", "featured") else ""
+        label = (f.get("label") or "").strip()[:60]
+        contact = (f.get("contact") or "").strip()[:120]
+        url = (f.get("url") or "").strip()[:500]
+        # validation errors are free; the rate limit only bounds real inserts,
+        # so a human who mistypes twice is never locked out by bots' noise
+        if f.get("website") or not f.get("ts") or not f.get("ts").isdigit() or time.time() - int(f["ts"]) < 3 or time.time() - int(f["ts"]) > 86400:
+            return self.send_html(views.book_form(views.msg("Received. We will reply within 48 hours.", True)))
+        if not tier or not label or not contact or not url.startswith(("http://", "https://")):
+            return self.send_html(views.book_form(views.msg("Tier, name, contact and a valid target URL are required."), tier, f), 400)
+        if guard.limited("adreq:" + self.ip(), *guard.LIMITS["adreq"]):
+            return self.send_html(views.page_msg("Slow down", "Too many booking requests from your address. Try again later."), 429)
+        db.run("INSERT INTO ad_requests (tier, label, contact, url, message, status, created_at) VALUES (?, ?, ?, ?, ?, 'pending', datetime('now'))",
+                (tier, label, contact, url, (f.get("message") or "").strip()[:500]))
+        return self.send_html(views.book_form(views.msg("Received. We will reply within 48 hours with placement details.", True)))
+
+    def ad_action(self, raw_id):
+        if not raw_id.isdigit() or not db.one("SELECT id FROM ad_requests WHERE id = ?", (raw_id,)):
+            return self.not_found()
+        action = self.path.rsplit("/", 1)[-1]
+        if action == "accept":
+            db.run("UPDATE ad_requests SET status = 'accepted' WHERE id = ?", (raw_id,))
+        elif action == "reject":
+            db.run("UPDATE ad_requests SET status = 'rejected' WHERE id = ?", (raw_id,))
+        elif action == "delete":
+            db.run("DELETE FROM ad_requests WHERE id = ?", (raw_id,))
+        return self.redirect("/admin/ads")
+
     def setup_password(self):
         f = self.form()
         expected = db.setting("setup_token")
@@ -518,7 +556,7 @@ class App(BaseHTTPRequestHandler):
 
     def save_settings(self):
         f = self.form()
-        for key in ("site_name", "tagline", "hero_title", "hero_sub", "contact"):
+        for key in ("site_name", "tagline", "hero_title", "hero_sub", "contact", "ad_price_hero", "ad_price_inline", "ad_price_featured"):
             if key not in f:
                 continue
             value = f[key].strip()
