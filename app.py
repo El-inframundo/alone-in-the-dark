@@ -11,6 +11,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import db
 import guard
 import views
+import checker
 
 PORT = int(os.environ.get("PORT") or 8000)
 MAX_BODY = 64 * 1024
@@ -375,6 +376,8 @@ class App(BaseHTTPRequestHandler):
             return self.send_html(views.admin_banners(db.rows("SELECT * FROM banners ORDER BY id DESC"), csrf=self.csrf())) if self.authed() else self.redirect("/admin")
         if path == "/admin/ads":
             return self.send_html(views.admin_ads(db.rows("SELECT * FROM ad_requests ORDER BY id DESC"), csrf=self.csrf())) if self.authed() else self.redirect("/admin")
+        if path == "/admin/checks":
+            return self.send_html(views.admin_checks(db.rows("SELECT * FROM links WHERE status = 'live' ORDER BY id"), csrf=self.csrf())) if self.authed() else self.redirect("/admin")
         if path == "/admin/settings":
             return self.send_html(views.admin_settings(csrf=self.csrf())) if self.authed() else self.redirect("/admin")
         return self.not_found()
@@ -423,6 +426,8 @@ class App(BaseHTTPRequestHandler):
             return self.banner_action(parts[2], parts[3])
         if parts[:2] == ["admin", "ads"] and len(parts) == 4:
             return self.ad_action(parts[2])
+        if parts[:2] == ["admin", "check"] and len(parts) == 4 and parts[3] == "check":
+            return self.check_action(parts[2])
         if path == "/admin/banner/add":
             return self.banner_add()
         if path == "/admin/settings":
@@ -522,6 +527,14 @@ class App(BaseHTTPRequestHandler):
         db.run("INSERT INTO ad_requests (tier, label, contact, url, message, status, created_at) VALUES (?, ?, ?, ?, ?, 'pending', datetime('now'))",
                 (tier, label, contact, url, (f.get("message") or "").strip()[:500]))
         return self.send_html(views.book_form(views.msg("Received. We will reply within 48 hours with placement details.", True)))
+
+    def check_action(self, raw_id):
+        # one link per request keeps the handler under the per-request timeout;
+        # batch sweeps belong to `python3 checker.py` on the server
+        if not raw_id.isdigit() or not db.one("SELECT id FROM links WHERE id = ? AND status = 'live'", (raw_id,)):
+            return self.not_found()
+        checker.check_one(int(raw_id))
+        return self.redirect("/admin/checks")
 
     def ad_action(self, raw_id):
         if not raw_id.isdigit() or not db.one("SELECT id FROM ad_requests WHERE id = ?", (raw_id,)):

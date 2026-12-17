@@ -29,7 +29,12 @@ CREATE TABLE IF NOT EXISTS links (
  sponsored INTEGER DEFAULT 0,
  clicks INTEGER DEFAULT 0,
  created_at TEXT DEFAULT NULL,
- email TEXT
+ email TEXT,
+ check_status TEXT,
+ check_code INTEGER,
+ check_ms INTEGER,
+ check_at TEXT,
+ fail_count INTEGER DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS banners (
  id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -216,6 +221,11 @@ def init():
             conn.execute("ALTER TABLE links ADD COLUMN network TEXT DEFAULT ''")
         if "verified_at" not in cols:
             conn.execute("ALTER TABLE links ADD COLUMN verified_at TEXT")
+        for col, decl in (("check_status", "TEXT"), ("check_code", "INTEGER"),
+                          ("check_ms", "INTEGER"), ("check_at", "TEXT"),
+                          ("fail_count", "INTEGER DEFAULT 0")):
+            if col not in cols:
+                conn.execute("ALTER TABLE links ADD COLUMN %s %s" % (col, decl))
         # legacy plaintext passwords are removed; the admin password is set
         # through /admin/setup with the token printed in the server console
         conn.execute("DELETE FROM settings WHERE key = 'password'")

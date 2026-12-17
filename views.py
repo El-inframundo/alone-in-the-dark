@@ -275,6 +275,46 @@ def book_form(message="", tier="", data=None):
     return layout("Book an ad slot", body, "advertise")
 
 
+CHECK_LABEL = {"up": "UP", "down": "DOWN", "skip": "SKIP"}
+
+
+def admin_checks(rows, message="", csrf=""):
+    # worst first: failing links, then never-checked, then healthy ones;
+    # the checker only reports -- badge decisions stay with the admin
+    def order(r):
+        st = r["check_status"] or ""
+        return {"down": 0, "": 1, "skip": 2, "up": 3}.get(st, 2)
+    items = ""
+    for r in sorted(rows, key=order):
+        st = r["check_status"] or "never"
+        cls = {"up": "ok", "down": "bad", "skip": "wait"}.get(r["check_status"], "wait")
+        detail = ""
+        if r["check_status"]:
+            bits = []
+            if r["check_code"]:
+                bits.append("HTTP %d" % r["check_code"])
+            if r["check_ms"] is not None:
+                bits.append("%d ms" % r["check_ms"])
+            if r["fail_count"]:
+                bits.append("%d failed checks" % r["fail_count"])
+            bits.append((r["check_at"] or "")[:16])
+            detail = " &middot; ".join(bits)
+        else:
+            detail = "not checked yet"
+        items += tpl("admin_check", {
+            "id": r["id"],
+            "csrf": esc(csrf),
+            "title": esc(r["title"]),
+            "url": esc(r["url"]),
+            "net": esc((r["network"] or "clearnet").title()),
+            "cls": cls,
+            "state": esc(CHECK_LABEL.get(r["check_status"], "NEVER")),
+            "detail": detail,
+        })
+    body = tpl("admin_checks", {"csrf": esc(csrf), "msg": message, "items": items})
+    return layout("Availability checks", body)
+
+
 def admin_ads(rows, message="", csrf=""):
     items = ""
     for r in rows:

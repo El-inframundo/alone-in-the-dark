@@ -42,9 +42,29 @@ app.py     HTTP server, routing, forms, sessions
 db.py      schema, connection helpers, seed data
 views.py   escaping, templates, page rendering
 guard.py   rate limits and click/impression de-duplication
+checker.py automated link availability checks
 tpl/       HTML fragments
 public/    stylesheet + self-hosted fonts (SIL OFL)
 ```
+
+## Availability checks
+
+Results are recorded and displayed at `/admin/checks`. They are informational
+only: granting or removing the verified badge is always a manual decision.
+
+- Single link: use the "Check now" button on `/admin/checks`.
+- Full sweep from the server (polite, 1.5 s between requests):
+
+  ```
+  python3 checker.py        # all live links
+  python3 checker.py 10     # at most 10 links this run
+  ```
+
+- `.onion` links are never marked down for being unreachable from a plain
+  connection. Set `AITD_TOR_SOCKS=127.0.0.1:9050` (any local Tor SOCKS port)
+  to check them through Tor; without it they are reported as skipped.
+- Tunables: `AITD_CHECK_TIMEOUT` (default 10 s), `AITD_CHECK_DELAY`
+  (default 1.5 s).
 
 ## Notes for operators
 
