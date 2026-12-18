@@ -121,3 +121,8 @@ button{font:inherit;cursor:pointer;border:0}
 .brand:hover .eye{color:#ffffff}
 .eye circle{fill:rgba(141,240,200,.25)}
 .pager{display:flex;gap:12px;align-items:center;justify-content:center;margin-top:18px;flex-wrap:wrap}
+
+/* donation QR codes (rendered inline as svg) */
+.qr-item { display: flex; flex-direction: column; align-items: center; gap: 6px; margin: 14px 0 22px; }
+.qr-item svg { width: 168px; height: auto; border-radius: 10px; box-shadow: 0 0 0 1px rgba(141, 240, 200, .18); }
+.qr-item p { margin: 0; font-size: .8rem; }
