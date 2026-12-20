@@ -61,9 +61,19 @@ CREATE TABLE IF NOT EXISTS ad_requests (
  status TEXT DEFAULT 'pending',
  created_at TEXT DEFAULT NULL
 );
+CREATE TABLE IF NOT EXISTS alerts (
+ id INTEGER PRIMARY KEY AUTOINCREMENT,
+ title TEXT NOT NULL,
+ body TEXT,
+ level TEXT DEFAULT 'info',
+ url TEXT,
+ active INTEGER DEFAULT 1,
+ created_at TEXT DEFAULT NULL
+);
 CREATE INDEX IF NOT EXISTS idx_links_cat ON links(category_id, status);
 CREATE INDEX IF NOT EXISTS idx_links_status ON links(status, created_at);
 CREATE INDEX IF NOT EXISTS idx_banners_slot ON banners(slot, active);
+CREATE INDEX IF NOT EXISTS idx_alerts_active ON alerts(active, created_at);
 """
 
 

@@ -355,6 +355,8 @@ class App(BaseHTTPRequestHandler):
             return
         if path == "/latest":
             return self.send_html(views.latest())
+        if path == "/alerts":
+            return self.send_html(views.alerts_page())
         if path == "/search":
             try:
                 page = int((p.get("page") or ["1"])[0])
@@ -407,6 +409,8 @@ class App(BaseHTTPRequestHandler):
             return self.send_html(views.admin_ads(db.rows("SELECT * FROM ad_requests ORDER BY id DESC"), csrf=self.csrf())) if self.authed() else self.redirect("/admin")
         if path == "/admin/checks":
             return self.send_html(views.admin_checks(db.rows("SELECT * FROM links WHERE status = 'live' ORDER BY id"), csrf=self.csrf())) if self.authed() else self.redirect("/admin")
+        if path == "/admin/alerts":
+            return self.send_html(views.admin_alerts(db.rows("SELECT * FROM alerts ORDER BY id DESC"), csrf=self.csrf())) if self.authed() else self.redirect("/admin")
         if path == "/admin/settings":
             return self.send_html(views.admin_settings(csrf=self.csrf())) if self.authed() else self.redirect("/admin")
         return self.not_found()
@@ -455,8 +459,12 @@ class App(BaseHTTPRequestHandler):
             return self.ad_action(parts[2])
         if parts[:2] == ["admin", "check"] and len(parts) == 4 and parts[3] == "check":
             return self.check_action(parts[2])
+        if parts[:2] == ["admin", "alerts"] and len(parts) == 4:
+            return self.alert_action(parts[2], parts[3])
         if path == "/admin/banner/add":
             return self.banner_add()
+        if path == "/admin/alerts/add":
+            return self.alert_add()
         if path == "/admin/settings":
             return self.save_settings()
         return self.not_found()
@@ -554,6 +562,28 @@ class App(BaseHTTPRequestHandler):
         db.run("INSERT INTO ad_requests (tier, label, contact, url, message, status, created_at) VALUES (?, ?, ?, ?, ?, 'pending', datetime('now'))",
                 (tier, label, contact, url, (f.get("message") or "").strip()[:500]))
         return self.send_html(views.book_form(views.msg("Received. We will reply within 48 hours with placement details.", True)))
+
+    def alert_add(self):
+        f = self.form()
+        title = (f.get("title") or "").strip()[:90]
+        level = f.get("level") if f.get("level") in ("info", "warning", "critical") else "info"
+        url = (f.get("url") or "").strip()
+        if not title:
+            return self.send_html(views.admin_alerts(db.rows("SELECT * FROM alerts ORDER BY id DESC"), views.msg("Title is required"), self.csrf()), 400)
+        if url and not url.startswith(("http://", "https://")):
+            return self.send_html(views.admin_alerts(db.rows("SELECT * FROM alerts ORDER BY id DESC"), views.msg("URL must start with http:// or https://"), self.csrf()), 400)
+        db.run("INSERT INTO alerts (title, body, level, url, active, created_at) VALUES (?, ?, ?, ?, 1, datetime('now'))",
+                (title, (f.get("body") or "").strip()[:400], level, url[:500] or None))
+        return self.redirect("/admin/alerts")
+
+    def alert_action(self, raw_id, action):
+        if not raw_id.isdigit() or not db.one("SELECT id FROM alerts WHERE id = ?", (raw_id,)):
+            return self.not_found()
+        if action == "toggle":
+            db.run("UPDATE alerts SET active = 1 - active WHERE id = ?", (raw_id,))
+        elif action == "delete":
+            db.run("DELETE FROM alerts WHERE id = ?", (raw_id,))
+        return self.redirect("/admin/alerts")
 
     def check_action(self, raw_id):
         # one link per request keeps the handler under the per-request timeout;
