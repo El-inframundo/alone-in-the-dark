@@ -24,13 +24,39 @@ cd /path/to/alone-in-the-dark
 
 `make_vanity.sh` prints the exact `HiddenServiceDir` / `HiddenServicePort`
 lines to paste into `/etc/tor/torrc` (a filled example lives in
-`deploy/torrc.example`). Then:
+`deploy/torrc.example`).
+
+**Important (Debian):** the tor service runs as the `debian-tor` user, which
+cannot traverse your home directory. Do NOT point `HiddenServiceDir` at
+`/home/...` -- tor will fail with `Permission denied` and refuse to start.
+Move the mined directory somewhere tor owns and reference that path:
 
 ```sh
-sudo systemctl reload tor
-cat keys/alone*/hostname         # your public .onion address
-PORT=8000 python3 app.py         # start the site
+sudo mv keys/alone*.onion /var/lib/tor/alone
+sudo chown -R debian-tor:debian-tor /var/lib/tor/alone
 ```
+
+Then make sure `/etc/tor/torrc` reads:
+
+```
+HiddenServiceDir /var/lib/tor/alone/
+HiddenServicePort 80 127.0.0.1:8000
+```
+
+and restart (on Debian the real instance is `tor@default`):
+
+```sh
+sudo systemctl restart tor
+systemctl is-active tor@default    # expect: active
+sudo journalctl -u tor@default -n 6 --no-pager | grep Bootstrapped
+                                   # expect: ... 100% (done)
+cat /var/lib/tor/alone/hostname    # your public .onion address
+PORT=8000 python3 app.py           # start the site (keep the terminal open)
+```
+
+First visit in Tor Browser can take 30-60 seconds to connect: tor needs
+time to publish the introduction points. If the browser says "Onion site
+not found", wait a minute and retry before debugging anything else.
 
 Notes:
 

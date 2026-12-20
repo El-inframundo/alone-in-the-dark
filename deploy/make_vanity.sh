@@ -30,7 +30,7 @@ if [ -z "$FOUND" ]; then
 fi
 ADDR=$(basename "$FOUND")
 echo
-echo "found: $ADDR.onion"
+echo "found: $ADDR"
 echo
 echo "add these lines to /etc/tor/torrc (adjust paths):"
 cat <<EOF
