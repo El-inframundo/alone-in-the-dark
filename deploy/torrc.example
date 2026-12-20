@@ -5,8 +5,9 @@
 # It is free, and running a v3 hidden service needs no ports, no domain,
 # no certificate and no money.
 
-# replace the path with the directory mkp224o produced (see make_vanity.sh)
-HiddenServiceDir /home/spook/alone-in-the-dark/keys/aloneXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX/
+# Debian runs tor as the "debian-tor" user, which CANNOT read your home
+# directory. Put the mined keys directory somewhere tor can read, e.g.:
+HiddenServiceDir /var/lib/tor/alone/
 HiddenServicePort 80 127.0.0.1:8000
 
 # ---- notes ----
