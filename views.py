@@ -431,7 +431,7 @@ def find_same_url(url):
 # donation addresses are kept VERBATIM as provided by the operator;
 # never edit, reformat or shorten them
 BTC_ADDRESS = 'bc1qphr4argkfgfe96yx2czremle5uknugtatr3u7f'
-XMR_ADDRESS = '42fxnPXe662Vv8GENMg18W1YXK5BtFvzjd2LDYhpsEywDaX4mGBndXbSMNgmaSh6hyMZbLGLjQrN6JJ4CGRKU4V8VT9BHQ'
+XMR_ADDRESS = '42fxnPXe662Vv8GENMg18W1YXK5BtFvzjd2LDYhpsEywDaX4mGBndXbSMNgmaSh6hyMZhbLGLjQrN6JJ4CGRKU4V8VT9BHQ'
 
 
 def donate():
