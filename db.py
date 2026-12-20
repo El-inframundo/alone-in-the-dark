@@ -147,6 +147,7 @@ CATEGORIES = [
 LINKS = [
     ("duckduckgo", "DuckDuckGo", "https://duckduckgogg42xjoc72x3sjasowoarfbgcmvfimaftt6twagswzczad.onion", "Search engine that does not track queries", "search", "search,privacy", 1, 0, 3120, 210),
     ("brave-search", "Brave Search", "https://search.brave4u7jddbv7cyviptqjc7jusxh72uik7zt6adtckl5f4nwy2v72qd.onion", "Independent privacy-first search engine, official onion", "search", "search,privacy,tor", 1, 0, 0, 20),
+    ("startpage", "Startpage", "https://startpagel6srwcjlue4zgq3zevrujfaow726kjytqbbjyrswwmjzcqd.onion", "Google results without tracking, official onion", "search", "search,privacy,tor", 1, 0, 0, 15),
     ("tor-project", "Tor Project", "https://2gzyxa5ihm7nsggfxnu52rck2vv4rvmdlkiu3zzui5du4xyclen53wid.onion", "Official Tor Project page", "search", "tor,official", 1, 0, 2890, 400),
     ("bbc", "BBC News", "https://bbcnewsd73hkzno2ini43t4gblxvycyac5aw4gnv7t2rccijh7745uqd.onion", "Public service broadcaster mirror", "news", "news,world", 1, 0, 1740, 300),
     ("guardian", "The Guardian", "https://www.guardian2zotagl6tmjucg3lrhxdk4dw3lhbqnkvvkywawy3oqfoprid.onion", "Global news outlet, official onion service", "news", "news,world,tor", 1, 0, 0, 25),
@@ -161,6 +162,7 @@ LINKS = [
     ("torrentfreak", "TorrentFreak", "https://torrentfreak.com", "Copyright and privacy news", "news", "news,privacy", 1, 0, 520, 220),
     ("propublica", "ProPublica", "https://p53lf57qovyuvwsc6xnrppyply3vtqm7l6pcobkmyqsiofyeznfu5uqd.onion", "Investigative nonprofit newsroom, first major outlet on Tor", "news", "news,journalism,tor", 1, 0, 430, 240),
     ("securedrop", "SecureDrop", "https://sdolvtfhatvsysc6l34d65ymdwxcujausv7k5jk4cy5ttzhjoi6fzvyd.onion", "Anonymous whistleblower tip system used by major newsrooms", "security", "whistleblowing,journalism,tor", 1, 0, 380, 260),
+    ("cia", "CIA", "https://ciadotgov4sjwlzihbbgxnqg3xiyrg7so2r2o3lt5wz5ypk4sxyjstad.onion", "Official CIA portal, anonymous access and tips", "security", "government,tips,tor", 1, 0, 0, 10),
     ("onionshare", "OnionShare", "https://onionshare.org", "Share files over an onion service", "hosting", "sharing,files", 1, 0, 910, 300),
     ("mega", "MEGA", "https://mega.nz", "Encrypted cloud storage", "hosting", "storage,encryption", 0, 0, 1040, 320),
     ("filebin", "Filebin", "https://filebin.net", "Fast uploads without an account", "hosting", "upload,files", 0, 0, 460, 150),
@@ -175,6 +177,7 @@ LINKS = [
     ("virustotal", "VirusTotal", "https://virustotal.com", "Scan files and links", "security", "scan,files", 1, 0, 1610, 310),
     ("eff", "EFF", "https://iykpqm7jiradoeezzkhj7c4b33g4hbgfwelht2evxxeicbpjy44c7ead.onion", "Digital rights advocacy, official onion site", "security", "rights,privacy,tor", 1, 0, 620, 300),
     ("privacy-guides", "Privacy Guides", "https://xoe4vn5uwdztif6goazfbmogh6wh5jc4up35bqdflu6bkdc5cas5vjqd.onion", "Independent guide to privacy tools and digital security", "security", "privacy,security,guides", 1, 0, 0, 50),
+    ("mullvad", "Mullvad VPN", "https://o54hon2e2vj6c7m3aqqu6uyece65by3vgoxxhlqlsvkmacw6a7m7kiad.onion", "No-logging VPN, official onion site", "vpn", "vpn,privacy,tor", 1, 0, 0, 12),
     ("monero", "Monero", "https://getmonero.org", "Privacy coin", "crypto", "coin,privacy", 1, 0, 1480, 340),
     ("cakewallet", "Cake Wallet", "https://cakewallet.com", "Multi-coin wallet", "crypto", "wallet", 1, 0, 540, 160),
     ("coingecko", "CoinGecko", "https://coingecko.com", "Prices and market data", "finance", "prices,data", 0, 0, 720, 170),
