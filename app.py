@@ -105,6 +105,14 @@ class App(BaseHTTPRequestHandler):
             ctype = "font/woff2"
         elif name.endswith(".js"):
             ctype = "text/javascript; charset=utf-8"
+        elif name.endswith(".webp"):
+            ctype = "image/webp"
+        elif name.endswith(".png"):
+            ctype = "image/png"
+        elif name.endswith((".jpg", ".jpeg")):
+            ctype = "image/jpeg"
+        elif name.endswith(".gif"):
+            ctype = "image/gif"
         else:
             ctype = "application/octet-stream"
         self.send_header("Content-Type", ctype)
@@ -335,6 +343,9 @@ class App(BaseHTTPRequestHandler):
             return self.file("style.css")
         if path.startswith("/fonts/") and re.fullmatch(r"[a-z0-9._-]+", path[7:]):
             return self.file("fonts/" + path[7:])
+        # banner creatives hosted locally (affiliate images), same strict naming
+        if path.startswith("/banners/") and re.fullmatch(r"[a-z0-9._-]+", path[9:]):
+            return self.file("banners/" + path[9:])
         if path == "/donate.js":
             return self.file("donate.js")
         if path in ("/favicon.ico", "/favicon.svg"):
@@ -539,8 +550,10 @@ class App(BaseHTTPRequestHandler):
             return self.send_html(views.admin_banners(db.rows("SELECT * FROM banners ORDER BY id DESC"), views.msg("Primary text is required"), self.csrf()), 400)
         if not target.startswith(("http://", "https://")):
             return self.send_html(views.admin_banners(db.rows("SELECT * FROM banners ORDER BY id DESC"), views.msg("Target URL must start with http:// or https://"), self.csrf()), 400)
-        if image and not image.startswith(("http://", "https://")):
-            return self.send_html(views.admin_banners(db.rows("SELECT * FROM banners ORDER BY id DESC"), views.msg("Image URL must start with http:// or https://"), self.csrf()), 400)
+        # locally hosted creative work too, but only inside public/banners/ so
+        # the field can never be abused to read other files from the server
+        if image and not (image.startswith(("http://", "https://")) or re.fullmatch(r"/banners/[a-z0-9._-]+", image)):
+            return self.send_html(views.admin_banners(db.rows("SELECT * FROM banners ORDER BY id DESC"), views.msg("Image URL must start with http://, https:// or be a /banners/ file"), self.csrf()), 400)
         db.run("INSERT INTO banners (slot, label, sub, image_url, target_url, active, impressions, clicks) VALUES (?, ?, ?, ?, ?, 1, 0, 0)",
                 ("inline" if f.get("slot") == "inline" else "hero", label[:40], (f.get("sub") or "").strip()[:70], image[:500] or None, target[:500]))
         return self.redirect("/admin/banners")
