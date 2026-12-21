@@ -13,7 +13,7 @@ LINK_COLS = "l.id, l.slug, l.title, l.url, l.description, l.tags, l.status, l.ve
 BANNER_COLS = "id, slot, label, sub, image_url, target_url, active, impressions, clicks"
 CAT_COLS = "id, slug, name, icon, blurb, sort"
 
-NAV = [("cats", "/#cats", "Categories"), ("latest", "/latest", "Latest"), ("submit", "/submit", "Submit"), ("advertise", "/advertise", "Advertise")]
+NAV = [("cats", "/#cats", "Categories"), ("latest", "/latest", "Latest"), ("alerts", "/alerts", "Alerts"), ("submit", "/submit", "Submit"), ("advertise", "/advertise", "Advertise")]
 
 PER_PAGE = 30
 TIERS = [
@@ -151,6 +151,7 @@ def home(viewer=""):
         "cats_count": s["cats"],
         "banners_hero": banner_slot("hero", viewer),
         "banner_inline": banner_slot("inline", viewer),
+        "alerts": home_alerts(),
         "cards": "".join(card(r, " sp" if r["sponsored"] else "") for r in latest),
     })
     return layout(db.setting("site_name", "") or "ALONE IN THE DARK", body, "cats")
@@ -277,6 +278,67 @@ def book_form(message="", tier="", data=None):
 
 
 CHECK_LABEL = {"up": "UP", "down": "DOWN", "skip": "SKIP"}
+ALERT_LEVELS = ("info", "warning", "critical")
+ALERT_LABEL = {"info": "INFO", "warning": "WARNING", "critical": "CRITICAL"}
+
+
+def alert_item(row):
+    link = ""
+    if row["url"]:
+        link = '<a class="alert-link" href="' + esc(row["url"]) + '">More info &rarr;</a>'
+    return tpl("alert", {
+        "level": esc(row["level"] or "info"),
+        "level_label": esc(ALERT_LABEL.get(row["level"], "INFO")),
+        "created": esc((row["created_at"] or "")[:10]),
+        "title": esc(row["title"]),
+        "body": esc(row["body"]),
+        "link": link,
+    })
+
+
+def home_alerts():
+    # hidden entirely when there is nothing active: the homepage never shows
+    # an empty warnings box
+    rows = db.rows("SELECT * FROM alerts WHERE active = 1 ORDER BY created_at DESC, id DESC LIMIT 3")
+    if not rows:
+        return ""
+    return tpl("home_alerts", {"items": "".join(alert_item(r) for r in rows)})
+
+
+def alerts_page():
+    rows = db.rows("SELECT * FROM alerts WHERE active = 1 ORDER BY created_at DESC, id DESC")
+    body = tpl("alerts", {
+        "count": len(rows),
+        "items": "".join(alert_item(r) for r in rows),
+        "empty": "" if rows else tpl("empty"),
+    })
+    return layout("Security alerts", body, "alerts")
+
+
+def admin_alerts(rows, message="", csrf=""):
+    items = ""
+    for r in rows:
+        items += tpl("admin_alert", {
+            "id": r["id"],
+            "csrf": esc(csrf),
+            "level": esc(r["level"] or "info"),
+            "level_label": esc(ALERT_LABEL.get(r["level"], "INFO")),
+            "cls": "ok" if r["active"] else "wait",
+            "state": "Active" if r["active"] else "Archived",
+            "title": esc(r["title"]),
+            "body": esc(r["body"]),
+            "created": esc((r["created_at"] or "")[:10]),
+            "url_line": (" &middot; " + esc(r["url"])) if r["url"] else "",
+            "toggle_label": "Archive" if r["active"] else "Restore",
+        })
+    body = tpl("admin_alerts", {
+        "csrf": esc(csrf),
+        "msg": message,
+        "items": items,
+        "count": len(rows),
+        "empty": "" if rows else tpl("empty"),
+    })
+    return layout("Security alerts", body)
 
 
 def admin_checks(rows, message="", csrf=""):

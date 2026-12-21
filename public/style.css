@@ -122,6 +122,21 @@ button{font:inherit;cursor:pointer;border:0}
 .eye circle{fill:rgba(141,240,200,.25)}
 .pager{display:flex;gap:12px;align-items:center;justify-content:center;margin-top:18px;flex-wrap:wrap}
 
+/* security alerts (admin-published warnings, shown on home and /alerts) */
+.alerts{display:grid;gap:10px}
+.alert{position:relative;padding:14px 16px 14px 20px;border:1px solid #1a2029;border-left:3px solid #8df0c8;border-radius:10px;background:#0a0d11}
+.alert h3{margin:0 0 4px;font-size:14.5px}
+.alert p{margin:0;font-size:13px;color:#8b95a3}
+.alert-top{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:6px}
+.alert-level{font-size:9.5px;letter-spacing:.14em;color:#5f6875;border:1px solid #2a323d;border-radius:4px;padding:2px 5px}
+.alert-date{font-size:11px;color:#5f6875}
+.alert.warning{border-left-color:#f0c674}
+.alert.warning .alert-level{color:#f0c674;border-color:rgba(240,198,116,.4)}
+.alert.critical{border-left-color:#f2a3b3}
+.alert.critical .alert-level{color:#f2a3b3;border-color:rgba(242,163,179,.4)}
+.alert-link{display:inline-block;margin-top:8px;font-size:12.5px;color:#8df0c8;text-decoration:none}
+.alert-link:hover{text-decoration:underline}
+
 /* donation QR codes (rendered inline as svg) */
 .qr-item { display: flex; flex-direction: column; align-items: center; gap: 6px; margin: 14px 0 22px; }
 .qr-item svg { width: 168px; height: auto; border-radius: 10px; box-shadow: 0 0 0 1px rgba(141, 240, 200, .18); }
