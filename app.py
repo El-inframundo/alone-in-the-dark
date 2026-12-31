@@ -136,6 +136,11 @@ class App(BaseHTTPRequestHandler):
         self.send_header("Content-Type", "image/svg+xml")
         self.send_header("Content-Length", str(len(FAVICON)))
         self.send_header("Cache-Control", "public, max-age=86400")
+        # the favicon is served as svg: same protective headers as everything else
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Referrer-Policy", "same-origin")
+        self.send_header("Content-Security-Policy", CSP)
         self.end_headers()
         if self.command != "HEAD":
             self.write(FAVICON)
