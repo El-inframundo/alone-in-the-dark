@@ -118,3 +118,22 @@ A weekly cron entry is enough for a directory of this size:
 - [ ] `AITD_SECURE_COOKIE=1` on any HTTPS deployment
 - [ ] `data/alone.db` backed up regularly (`sqlite3 data/alone.db ".backup ..."` while running is safe)
 - [ ] checker cron active, `/admin/checks` reviewed weekly
+
+## One-command start/stop
+
+After the first manual setup, day-to-day operation is a single command:
+
+```bash
+./deploy/start.sh          # start (kills any stale instance first, then binds 8000)
+./deploy/start.sh stop     # stop the running instance
+```
+
+The launcher reads the onion address from the `ONION_URL` environment
+variable, or from a `.onion_url` file in the repository root (never
+committed -- already gitignored):
+
+```bash
+echo "http://<your>.onion" > .onion_url
+```
+
+`PORT=8xxx ./deploy/start.sh` also works for test instances.
